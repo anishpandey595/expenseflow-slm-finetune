@@ -1,0 +1,32 @@
+# Python & Virtual Environments
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Secrets & Environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Local OS / Editor
+.DS_Store
+Thumbs.db
+*.swp
+.vscode/
+.idea/
+
+# Heavy ML Weights & Caches (never commit local checkpoints)
+*.gguf
+*.safetensors
+*.bin
+*.pt
+outputs/
+wandb/
+huggingface_cache/

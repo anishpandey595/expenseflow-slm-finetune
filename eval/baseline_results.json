@@ -1,0 +1,21 @@
+{
+  "eval_file": "data\\eval.jsonl",
+  "results": [
+    {
+      "model_name": "Regex Baseline",
+      "total_samples": 200,
+      "valid_json_count": 200,
+      "json_validity_rate": 1.0,
+      "exact_match_accuracy": 0.165,
+      "amount_tolerance_accuracy": 0.86,
+      "merchant_f1": 0.4611,
+      "category_f1": 0.3776,
+      "non_transaction_trap_total": 20,
+      "non_transaction_trap_rejected": 20,
+      "non_transaction_trap_rejection_rate": 1.0,
+      "p50_latency_ms": 0.199,
+      "p95_latency_ms": 0.318,
+      "estimated_cost_per_10k_usd": 0.0
+    }
+  ]
+}
