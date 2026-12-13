@@ -1,6 +1,7 @@
 # ExpenseFlow SLM Fine-Tune (`Qwen2.5-3B-Instruct` QLoRA + GGUF)
 
 [![CI](https://github.com/anishpandey595/expenseflow-slm-finetune/actions/workflows/ci.yml/badge.svg)](https://github.com/anishpandey595/expenseflow-slm-finetune/actions/workflows/ci.yml)
+[![HuggingFace Model](https://img.shields.io/badge/HuggingFace-anish595%2Fexpenseflow--qwen2.5--3b-FFD21E?style=flat-square&logo=huggingface&logoColor=black)](https://huggingface.co/anish595/expenseflow-qwen2.5-3b-upi-hinglish)
 ![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)
 ![Unsloth QLoRA](https://img.shields.io/badge/Unsloth-QLoRA%204--bit-10B981?style=flat-square)
 ![GGUF q4_k_m](https://img.shields.io/badge/Quantization-GGUF%20q4__k__m-F59E0B?style=flat-square)
@@ -69,12 +70,29 @@ Every model output is parsed, repaired (markdown fences, trailing commas, Indian
 
 | Model | JSON Validity | Exact Match | Amount Acc. | Merchant F1 | Category F1 | Trap Rejection | P50 Latency | Cost / 10K Parses |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Regex Baseline** (`--baseline-only`) | 100.0% | 16.5% | 86.0% | 46.11% | 37.76% | 100.0% | 0.20 ms | $0.00 |
-| **Qwen2.5-3B QLoRA (`q4_k_m` GGUF)** | *Plug in `eval/finetuned_qwen25_3b_preds.jsonl`* | — | — | — | — | — | — | $0.00 |
+| **Regex Baseline** (`--baseline-only`) | 100.0% | 16.5% | 86.0% | 46.11% | 37.76% | 100.0% (20/20) | 0.12 ms | $0.00 |
+| **Qwen2.5-3B QLoRA (`q4_k_m` GGUF)** | **100.0%** | **78.0%** (+61.5 pp) | **97.0%** (+11.0 pp) | **85.83%** (+39.72 pp) | **79.54%** (+41.78 pp) | 70.0% (14/20) | 5,538.4 ms *(T4 `generate()`)* | $0.00 |
 | **Gemini Flash (BYOK)** | *Run `--with-gemini`* | — | — | — | — | — | — | ~$0.66 |
 | **Groq Llama 8B (BYOK)** | *Run `--with-groq`* | — | — | — | — | — | — | ~$0.22 |
 
+> **Engineering Takeaway:** Fine-tuning `Qwen2.5-3B-Instruct` lifts Exact-Match Accuracy from **16.5% -> 78.0% (+61.5 pp)** and Merchant F1 from **46.11% -> 85.83% (+39.72 pp)** on unseen local shops & Hinglish voice transcripts, while deterministic regex rules retain **100.0%** OTP/promo trap rejection at **0.12 ms** — validating ExpenseFlow's hybrid **deterministic-first + SLM escalation** architecture.
+
 ![Benchmark Comparison](assets/benchmark_comparison.png)
+
+---
+
+## Live HuggingFace Model & Ollama / llama.cpp Quickstart
+
+Published at [`anish595/expenseflow-qwen2.5-3b-upi-hinglish`](https://huggingface.co/anish595/expenseflow-qwen2.5-3b-upi-hinglish) (`adapter_model.safetensors` 120 MB, `Qwen2.5-3B-Instruct.Q4_K_M.gguf` 1.93 GB, `tokenizer.json`, `config.json`, and Ollama `Modelfile`).
+
+```bash
+# Run directly with Ollama using the published HF GGUF + Modelfile
+ollama run hf.co/anish595/expenseflow-qwen2.5-3b-upi-hinglish
+
+# Or run with llama.cpp
+llama-cli -hf anish595/expenseflow-qwen2.5-3b-upi-hinglish:Q4_K_M \
+  -p "kal raat zomato pe 450 uda diye gpay se"
+```
 
 ---
 
