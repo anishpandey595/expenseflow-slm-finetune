@@ -1,0 +1,36 @@
+{
+  "total_samples": 1000,
+  "notification_count": 628,
+  "voice_count": 372,
+  "notification_macro_f1": 0.9249,
+  "notification_spam_fpr": 0.0,
+  "voice_macro_f1": 0.9626,
+  "amount_exact_match": 1.0,
+  "merchant_entity_f1": 0.3058,
+  "per_language": {
+    "en": {
+      "count": 460,
+      "notification_macro_f1": 1.0,
+      "notification_spam_fpr": 0.0,
+      "voice_macro_f1": 0.9245,
+      "amount_exact_match": 1.0,
+      "merchant_entity_f1": 0.54
+    },
+    "hinglish": {
+      "count": 346,
+      "notification_macro_f1": 0.8521,
+      "notification_spam_fpr": 0.0,
+      "voice_macro_f1": 1.0,
+      "amount_exact_match": 1.0,
+      "merchant_entity_f1": 0.0
+    },
+    "hi_deva": {
+      "count": 194,
+      "notification_macro_f1": 0.8612,
+      "notification_spam_fpr": 0.0,
+      "voice_macro_f1": 1.0,
+      "amount_exact_match": 1.0,
+      "merchant_entity_f1": 0.0
+    }
+  }
+}

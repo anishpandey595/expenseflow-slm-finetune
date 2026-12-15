@@ -24,8 +24,13 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Run pytest suite
+      - name: Run root pytest suite
         run: pytest -v
+
+      - name: Run v2-mobile-encoder pytest suite
+        run: |
+          cd v2-mobile-encoder
+          pytest -v
 
       - name: Validate notebook JSON & Python syntax
         run: |
