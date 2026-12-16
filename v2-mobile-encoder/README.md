@@ -14,10 +14,10 @@ Evaluated on frozen `data/eval_hard.jsonl` (SHA-256 `0cb557dbeb86d3847dbdf1db637
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Layer-0/1 Regex Rules | Rules | 0.2 | 0.7081 | 0.1518 | 0.6805 | 0.8074 | 0.4969 | 2.3893 | $0.00 |
 | `MiniLM-L6-v2` (Fast Tier) | 21.84 MB | 25.97 | **0.9317** | **0.0000** | 0.7392 | 0.9200 | 0.7591 | 3.3500 | $0.00 |
-| **`MiniLM-L12` (Unified Winner)** | **32.27 MB** | **50.97** | 0.8898 | **0.0000** | **0.9169** | **0.9673** | **0.8170** | **3.5910** | **$0.00** |
-| NVIDIA NIM (`qwen/qwen4-35b-a3b`) `(n=100 stratified OOD)` | Cloud API | 1422.13 | 0.5427 | 0.0000 | 0.4051 | 0.3864 | 0.4310 | 1.7652 | $45.00 (₹3,825) |
+| **`MiniLM-L12` (Unified Winner)** | **32.27 MB** | **50.97** | 0.8898 | **0.0000** | 0.9169 | **0.9673** | **0.8170** | **3.5910** | **$0.00** |
+| NVIDIA NIM (`qwen/qwen4-35b-a3b`) `(n=100 stratified OOD)` | Cloud API | 1727.01 | 0.8823 | **0.0000** | **0.9205** | 0.9432 | 0.7089 | 3.4549 | $45.00 (₹3,825) |
 
-> **Why Offline `MiniLM-L12` Wins**: `27.9x` lower P50 latency (`50.97 ms` vs `1422.13 ms`), `0%` JSON parse failures (vs `59.0%` zero-shot JSON truncation/parse failure on Cloud NIM at `max_tokens=128`), `$0` API cost, and `+1.8258` higher composite score — all inside `32.27 MB` offline.
+> **Why Offline `MiniLM-L12` Wins**: Even against a 35B Cloud LLM given fair `max_tokens=512` + JSON mode (`4.0%` JSON fail rate), `32.27 MB` offline `MiniLM-L12` achieves **`+0.1361` higher composite (`3.5910` vs `3.4549`)**, **`+10.81 pp` higher Merchant F1 (`0.8170` vs `0.7089`)**, **`33.9x` lower P50 latency (`50.97 ms` vs `1727.01 ms`; `56.30 ms` vs `6405.93 ms` P95)**, **`0.00%` Spam FPR**, **`₹0` (`$0`) API cost** (vs `₹3,825` / `$45.00` per 1M calls), and **100% on-device privacy**.
 
 ![Head-to-Head OOD Benchmark](assets/v2_head_to_head_benchmark.png)
 

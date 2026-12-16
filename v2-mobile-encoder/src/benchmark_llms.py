@@ -48,8 +48,16 @@ DEFAULT_MODELS: dict[str, str] = {
 FALLBACK_MODELS: dict[str, str] = {
     "groq": "llama-3.1-8b-instant",
     "gemini": "gemini-2.0-flash",
-    "nvidia": "nvidia/nemotron-3.5-lightning-30b-a3b",
+    "nvidia": "minimaxai/minimax-m3.1-flash",
 }
+
+NVIDIA_CANDIDATE_MODELS: list[str] = [
+    "qwen/qwen4-35b-a3b",
+    "minimaxai/minimax-m3.1-flash",
+    "z-ai/glm-5.3-flash",
+]
+
+DEFAULT_MAX_TOKENS = 512
 
 # Estimated blended cost per 1M calls (~180 input + 45 output tokens/call), USD & INR (1 USD = 85 INR)
 ESTIMATED_COST_PER_1M_USD: dict[str, float] = {
@@ -149,6 +157,7 @@ def parse_llm_json_response(
     fallback_label = "BILL_OR_ORDER_ALERT" if task_type == "notification" else "EXPENSE"
 
     cleaned = raw_text.strip()
+    cleaned = re.sub(r"<think>.*?</think>", "", cleaned, flags=re.IGNORECASE | re.DOTALL).strip()
     if cleaned.startswith("```"):
         cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned, flags=re.IGNORECASE | re.DOTALL).strip()
 
@@ -198,12 +207,21 @@ def parse_llm_json_response(
     }, True
 
 
-def build_gemini_request(prompt: str, model: str, api_key: str) -> urllib.request.Request:
+def build_gemini_request(
+    prompt: str,
+    model: str,
+    api_key: str,
+    max_tokens: int = DEFAULT_MAX_TOKENS,
+) -> urllib.request.Request:
     """Build Gemini ``generateContent`` request with API key strictly in ``x-goog-api-key`` header."""
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {"temperature": 0.0, "maxOutputTokens": 128},
+        "generationConfig": {
+            "temperature": 0.0,
+            "maxOutputTokens": max_tokens,
+            "responseMimeType": "application/json",
+        },
     }
     return urllib.request.Request(
         url,
@@ -221,14 +239,18 @@ def build_openai_compat_request(
     prompt: str,
     model: str,
     api_key: str,
+    max_tokens: int = DEFAULT_MAX_TOKENS,
+    use_json_mode: bool = True,
 ) -> urllib.request.Request:
     """Build OpenAI-compatible chat completions request (Groq / NVIDIA NIM)."""
-    payload = {
+    payload: dict[str, Any] = {
         "model": model,
         "messages": [{"role": "user", "content": prompt}],
         "temperature": 0.0,
-        "max_tokens": 128,
+        "max_tokens": max_tokens,
     }
+    if use_json_mode:
+        payload["response_format"] = {"type": "json_object"}
     return urllib.request.Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
@@ -242,34 +264,69 @@ def build_openai_compat_request(
 
 
 def _call_gemini(prompt: str, model: str, api_key: str, timeout: float = 25.0) -> str:
-    req = build_gemini_request(prompt, model, api_key)
+    req = build_gemini_request(prompt, model, api_key, max_tokens=DEFAULT_MAX_TOKENS)
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         body = json.loads(resp.read().decode("utf-8"))
     return str(body["candidates"][0]["content"]["parts"][0]["text"])
 
 
-def _call_groq(prompt: str, model: str, api_key: str, timeout: float = 25.0) -> str:
+def _call_openai_compat(
+    url: str,
+    prompt: str,
+    model: str,
+    api_key: str,
+    timeout: float = 30.0,
+) -> str:
     req = build_openai_compat_request(
-        "https://api.groq.com/openai/v1/chat/completions",
-        prompt,
-        model,
-        api_key,
+        url, prompt, model, api_key, max_tokens=DEFAULT_MAX_TOKENS, use_json_mode=True
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        body = json.loads(resp.read().decode("utf-8"))
-    return str(body["choices"][0]["message"]["content"])
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        if exc.code == 400:
+            req_plain = build_openai_compat_request(
+                url, prompt, model, api_key, max_tokens=DEFAULT_MAX_TOKENS, use_json_mode=False
+            )
+            with urllib.request.urlopen(req_plain, timeout=timeout) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+        else:
+            raise
+    return str(body["choices"][0]["message"].get("content") or "")
+
+
+def _call_groq(prompt: str, model: str, api_key: str, timeout: float = 25.0) -> str:
+    return _call_openai_compat(
+        "https://api.groq.com/openai/v1/chat/completions", prompt, model, api_key, timeout=timeout
+    )
 
 
 def _call_nvidia(prompt: str, model: str, api_key: str, timeout: float = 30.0) -> str:
-    req = build_openai_compat_request(
-        "https://integrate.api.nvidia.com/v1/chat/completions",
-        prompt,
-        model,
-        api_key,
+    return _call_openai_compat(
+        "https://integrate.api.nvidia.com/v1/chat/completions", prompt, model, api_key, timeout=timeout
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        body = json.loads(resp.read().decode("utf-8"))
-    return str(body["choices"][0]["message"]["content"])
+
+
+def _select_healthy_nvidia_model(
+    samples: list[EdgeTrainingSample],
+    api_key: str,
+    candidates: Optional[list[str]] = None,
+) -> str:
+    """Run a 3-sample preflight probe to pick the fastest healthy NVIDIA NIM model."""
+    probe_samples = samples[: min(3, len(samples))]
+    for candidate in (candidates or NVIDIA_CANDIDATE_MODELS):
+        try:
+            ok_count = 0
+            for s in probe_samples:
+                raw = _call_nvidia(build_zero_shot_prompt(s), candidate, api_key, timeout=20.0)
+                _, ok = parse_llm_json_response(raw, s.task_type)
+                if ok:
+                    ok_count += 1
+            if ok_count == len(probe_samples):
+                return candidate
+        except Exception:
+            continue
+    return DEFAULT_MODELS["nvidia"]
 
 
 def _call_provider_with_retry(
@@ -372,6 +429,9 @@ def run_llm_benchmark(
 
     all_samples = load_jsonl_samples(eval_path)
     samples = stratified_eval_subset(all_samples, limit=limit)
+
+    if provider == "nvidia" and model is None and not dry_run and caller_override is None:
+        model_name = _select_healthy_nvidia_model(samples, api_key)
 
     preds: list[dict[str, Any]] = []
     latencies_ms: list[float] = []

@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from src.benchmark_llms import (
+    DEFAULT_MAX_TOKENS,
     DEFAULT_MODELS,
     FALLBACK_MODELS,
     PROVIDER_ENV_VARS,
@@ -465,4 +466,53 @@ def test_contributing_tasks_lists_v23_tracks():
     assert "v2.3" in contrib_text
     assert "ONNX Runtime Web" in contrib_text
     assert "Static QDQ Quantization" in contrib_text
+
+
+def test_benchmark_llms_uses_fair_max_tokens_and_json_mode():
+    assert DEFAULT_MAX_TOKENS >= 512
+    req_json = build_openai_compat_request(
+        "https://integrate.api.nvidia.com/v1/chat/completions",
+        "Classify",
+        DEFAULT_MODELS["nvidia"],
+        "nvapi-dummy-token",
+    )
+    body_json = json.loads(req_json.data.decode("utf-8"))
+    assert body_json["max_tokens"] >= 512
+    assert body_json["response_format"] == {"type": "json_object"}
+
+    req_plain = build_openai_compat_request(
+        "https://integrate.api.nvidia.com/v1/chat/completions",
+        "Classify",
+        DEFAULT_MODELS["nvidia"],
+        "nvapi-dummy-token",
+        use_json_mode=False,
+    )
+    body_plain = json.loads(req_plain.data.decode("utf-8"))
+    assert "response_format" not in body_plain
+
+
+def test_parse_llm_json_response_strips_think_tags():
+    raw = '<think>reasoning step</think>\n{"label": "EXPENSE", "amount": 120, "merchant": "Swiggy", "account": null}'
+    pred, ok = parse_llm_json_response(raw, "notification")
+    assert ok is True
+    assert pred["label"] == "EXPENSE"
+    assert pred["amount"] == pytest.approx(120.0)
+    assert pred["merchant"] == "Swiggy"
+
+
+def test_saved_llm_boss_benchmark_has_fair_low_json_fail_rate():
+    llm_path = V2_DIR / "eval" / "llm_boss_benchmark.json"
+    assert llm_path.exists()
+    data = json.loads(llm_path.read_text(encoding="utf-8"))
+    ok_models = [m for m in data.get("models", []) if m.get("status") == "ok" and not m.get("is_dry_run")]
+    assert len(ok_models) >= 1
+    assert any(m["evaluated_samples"] == 100 and m["json_fail_rate"] <= 0.10 for m in ok_models)
+
+
+def test_readme_contains_fair_cloud_llm_numbers():
+    readme_text = (V2_DIR / "README.md").read_text(encoding="utf-8")
+    assert "1727.01" in readme_text
+    assert "3.4549" in readme_text
+    assert "4.0%` JSON fail rate" in readme_text
+
 
