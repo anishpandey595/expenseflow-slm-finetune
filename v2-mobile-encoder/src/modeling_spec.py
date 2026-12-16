@@ -14,6 +14,10 @@ IGNORE_INDEX: int = -100
 MAX_INT8_MODEL_MB: float = 45.0
 TARGET_HF_REPO: str = "anish595/indic-fin-edge-v2-onnx"
 EXTERNAL_GPT2_BASELINE_ID: str = "rawsun00001/banking-sms-json-parser-v8"
+DEFAULT_DROPOUT: float = 0.2
+DEFAULT_LABEL_SMOOTHING: float = 0.05
+DEFAULT_POOLING: str = "mean"
+FAST_TOP2_SHORT_NAMES: tuple[str, ...] = ("minilm-l12", "minilm-l6")
 
 NOTIF_LABEL2ID: dict[str, int] = {lbl: idx for idx, lbl in enumerate(NOTIFICATION_LABELS)}
 ID2NOTIF_LABEL: dict[int, str] = {idx: lbl for idx, lbl in enumerate(NOTIFICATION_LABELS)}
@@ -32,7 +36,10 @@ MODEL_CANDIDATES: list[dict[str, Any]] = [
         "tokenizer_type": "WordPiece",
         "use_fp16": True,
         "learning_rate": 5e-5,
-        "epochs": 4,
+        "epochs": 3,
+        "dropout": DEFAULT_DROPOUT,
+        "label_smoothing": DEFAULT_LABEL_SMOOTHING,
+        "pooling": DEFAULT_POOLING,
         "max_grad_norm": 1.0,
         "target_mb": 20.0,
         "approx_int8_mb": 15.0,
@@ -44,7 +51,10 @@ MODEL_CANDIDATES: list[dict[str, Any]] = [
         "tokenizer_type": "WordPiece",
         "use_fp16": True,
         "learning_rate": 4e-5,
-        "epochs": 4,
+        "epochs": 3,
+        "dropout": DEFAULT_DROPOUT,
+        "label_smoothing": DEFAULT_LABEL_SMOOTHING,
+        "pooling": DEFAULT_POOLING,
         "max_grad_norm": 1.0,
         "target_mb": 30.0,
         "approx_int8_mb": 24.0,
@@ -56,7 +66,10 @@ MODEL_CANDIDATES: list[dict[str, Any]] = [
         "tokenizer_type": "WordPiece",
         "use_fp16": False,  # Strictly FP32 to prevent MobileBERT NaN loss
         "learning_rate": 3e-5,
-        "epochs": 4,
+        "epochs": 3,
+        "dropout": DEFAULT_DROPOUT,
+        "label_smoothing": DEFAULT_LABEL_SMOOTHING,
+        "pooling": DEFAULT_POOLING,
         "max_grad_norm": 1.0,
         "target_mb": 32.0,
         "approx_int8_mb": 26.0,
@@ -68,7 +81,10 @@ MODEL_CANDIDATES: list[dict[str, Any]] = [
         "tokenizer_type": "WordPiece",
         "use_fp16": True,
         "learning_rate": 3e-5,
-        "epochs": 4,
+        "epochs": 3,
+        "dropout": DEFAULT_DROPOUT,
+        "label_smoothing": DEFAULT_LABEL_SMOOTHING,
+        "pooling": DEFAULT_POOLING,
         "max_grad_norm": 1.0,
         "target_mb": 40.0,
         "approx_int8_mb": 34.0,

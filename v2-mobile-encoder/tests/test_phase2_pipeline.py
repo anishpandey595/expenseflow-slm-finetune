@@ -19,7 +19,11 @@ from src.compare_benchmarks import (
 from src.kaggle_notebook_builder import build_notebook, build_notebook_dict
 from src.modeling_spec import (
     BIO_TAG2ID,
+    DEFAULT_DROPOUT,
+    DEFAULT_LABEL_SMOOTHING,
+    DEFAULT_POOLING,
     EXTERNAL_GPT2_BASELINE_ID,
+    FAST_TOP2_SHORT_NAMES,
     ID2BIO_TAG,
     ID2NOTIF_LABEL,
     ID2VOICE_LABEL,
@@ -217,9 +221,18 @@ def test_model_candidate_budget_and_wordpiece_contract(cand):
     assert cand["tokenizer_type"] == "WordPiece"
     assert cand["target_mb"] < MAX_INT8_MODEL_MB
     assert cand["approx_int8_mb"] < MAX_INT8_MODEL_MB
-    assert cand["epochs"] == 4
+    assert cand["epochs"] == 3
+    assert cand["dropout"] == pytest.approx(DEFAULT_DROPOUT)
+    assert cand["label_smoothing"] == pytest.approx(DEFAULT_LABEL_SMOOTHING)
+    assert cand["pooling"] == DEFAULT_POOLING
     assert cand["max_grad_norm"] == 1.0
     assert 1e-5 <= cand["learning_rate"] <= 1e-4
+
+
+def test_fast_top2_short_names():
+    assert FAST_TOP2_SHORT_NAMES == ("minilm-l12", "minilm-l6")
+    all_names = {c["short_name"] for c in MODEL_CANDIDATES}
+    assert set(FAST_TOP2_SHORT_NAMES).issubset(all_names)
 
 
 def test_mobilebert_enforces_fp32_safety_guardrail():
@@ -318,6 +331,15 @@ def test_notebook_code_cell_passes_ast_parse(cell_idx):
         "torch.cuda.empty_cache()",
         "evaluate_predictions",
         "verify_tokenizer_latin_coverage",
+        "sum_embeddings / sum_mask",
+        "label_smoothing=label_smoothing",
+        "dynamo=False",
+        "for test_bs in (1, 8):",
+        "FAST_TOP2_ONLY = True",
+        "google.colab",
+        "kaggle_secrets",
+        "classification_report",
+        "confusion_matrix",
     ],
 )
 def test_notebook_contains_mandatory_guardrails(required_snippet):

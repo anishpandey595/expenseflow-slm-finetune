@@ -242,208 +242,169 @@ def _generate_train_notification(
     ref = _random_ref(rng)
     amt_val = _random_amount(rng, 25, 8500)
     amt_str = _format_amount(amt_val, rng.choice(["int", "comma", "dec2"]))
+    decoy_bal = f"{rng.randint(11000, 49000):,}.00"
+    decoy_cb = str(rng.choice([50, 75, 100, 125]))
+    if float(decoy_cb) == amt_val:
+        decoy_cb = "175"
 
     if label == "EXPENSE":
         if language == "en":
-            variant = rng.choice(["sbi_currencyless", "icici_trap", "bank_sms", "upi_push", "commerce_order"])
-            if variant == "sbi_currencyless":
-                amt_str = f"{amt_val:.2f}"
-                text = f"Dear UPI user A/C {acc} debited by {amt_str} on date {date} trf to {merch} Refno {ref}"
-                return _build_sample(
-                    sample_id=sample_id, task_type="notification", language="en", channel="bank_sms",
-                    text=text, label="EXPENSE", amount_val=amt_val, amount_str=amt_str,
-                    merchant=merch, account=acc, template_family="train_notif_sbi_currencyless",
-                    is_adversarial=True, trap_type="sbi_currencyless_debit",
-                )
-            if variant == "icici_trap":
-                text = f"ICICI Bank Acct {acc} debited for Rs {amt_str} on {date}; {merch} credited. UPI:{ref}"
-                return _build_sample(
-                    sample_id=sample_id, task_type="notification", language="en", channel="bank_sms",
-                    text=text, label="EXPENSE", amount_val=amt_val, amount_str=amt_str,
-                    merchant=merch, account=acc, template_family="train_notif_icici_trap",
-                    is_adversarial=True, trap_type="icici_own_debit_merch_credit",
-                )
-            if variant == "bank_sms":
-                curr = rng.choice(["Rs.", "INR", "₹"])
-                text = f"{curr} {amt_str} spent on {bank} Card {acc} at {merch} on {date}. Avl Bal Rs 24,500.00"
-                return _build_sample(
-                    sample_id=sample_id, task_type="notification", language="en", channel="bank_sms",
-                    text=text, label="EXPENSE", amount_val=amt_val, amount_str=amt_str,
-                    merchant=merch, account=acc, template_family="train_notif_bank_sms",
-                )
-            if variant == "upi_push":
-                app = rng.choice(["Google Pay", "PhonePe", "Paytm"])
-                curr = rng.choice(["₹", "Rs."])
-                text = f"Paid {curr}{amt_str} to {merch} via {app} from {acc}"
-                return _build_sample(
-                    sample_id=sample_id, task_type="notification", language="en", channel="upi_push",
-                    text=text, label="EXPENSE", amount_val=amt_val, amount_str=amt_str,
-                    merchant=merch, account=acc, template_family="train_notif_upi_push",
-                )
+            app = rng.choice(["Google Pay", "PhonePe", "Paytm"])
             app_merch = rng.choice(["Zepto", "Blinkit", "Swiggy", "Zomato"])
-            text = f"Order confirmed! Paid ₹{amt_str} on {app_merch} for your order #{rng.randint(1000,9999)}"
+            curr = rng.choice(["Rs.", "INR", "₹"])
+            specs = [
+                ("train_notif_sbi_currencyless", "bank_sms", f"Dear UPI user A/C {acc} debited by {amt_val:.2f} on date {date} trf to {merch} Refno {ref}", merch, acc, True, "sbi_currencyless_debit"),
+                ("train_notif_icici_trap", "bank_sms", f"ICICI Bank Acct {acc} debited for Rs {amt_str} on {date}; {merch} credited. UPI:{ref}", merch, acc, True, "icici_own_debit_merch_credit"),
+                ("train_notif_exp_en_card_bal", "bank_sms", f"{curr} {amt_str} spent on {bank} Card {acc} at {merch} on {date}. Avl Bal Rs {decoy_bal}", merch, acc, False, None),
+                ("train_notif_exp_en_bal_first", "bank_sms", f"Available balance Rs {decoy_bal} after {curr} {amt_str} paid to {merch} from {bank} {acc}", merch, acc, True, "train_bal_first"),
+                ("train_notif_exp_en_cb_first", "commerce_push", f"Earn Rs {decoy_cb} cashback on next order! Charged Rs {amt_str} at {merch} via {bank}", merch, None, True, "train_cb_first"),
+                ("train_notif_exp_en_upi_gpay", "upi_push", f"Paid {curr}{amt_str} to {merch} via Google Pay from {acc}", merch, acc, False, None),
+                ("train_notif_exp_en_upi_phonepe", "upi_push", f"Sent {curr} {amt_str} to {merch} using PhonePe ({acc}) Ref {ref}", merch, acc, False, None),
+                ("train_notif_exp_en_upi_paytm", "upi_push", f"Paytm UPI: Rs {amt_str} deducted for {merch} on {date}", merch, None, False, None),
+                ("train_notif_exp_en_commerce_order", "commerce_push", f"Order confirmed! Paid ₹{amt_str} on {app_merch} for order #{rng.randint(1000,9999)}", app_merch, None, False, None),
+                ("train_notif_exp_en_commerce_charged", "commerce_push", f"Your {merch} purchase of {curr} {amt_str} was charged to {bank} {acc}", merch, acc, False, None),
+                ("train_notif_exp_en_bought", "commerce_push", f"Bought items worth Rs {amt_str} at {merch} via {app} on {date}", merch, None, False, None),
+                ("train_notif_exp_en_deducted_acct", "bank_sms", f"{bank} Acct {acc} deducted {curr} {amt_str} towards {merch} on {date}", merch, acc, False, None),
+                ("train_notif_exp_en_typo_pd", "bank_sms", f"{bank} {acc}: pd {amt_str} to {merch} ref {ref}", merch, acc, True, None),
+                ("train_notif_exp_en_autopay_success", "bank_sms", f"Autopay successful: Rs {amt_str} debited for {merch} on {bank} {acc}", merch, acc, False, None),
+            ]
+            fam, ch, text, m_ent, a_ent, is_adv, t_type = rng.choice(specs)
+            a_str = f"{amt_val:.2f}" if fam == "train_notif_sbi_currencyless" else amt_str
             return _build_sample(
-                sample_id=sample_id, task_type="notification", language="en", channel="commerce_push",
-                text=text, label="EXPENSE", amount_val=amt_val, amount_str=amt_str,
-                merchant=app_merch, account=None, template_family="train_notif_commerce_order",
+                sample_id=sample_id, task_type="notification", language="en", channel=ch,
+                text=text, label="EXPENSE", amount_val=amt_val, amount_str=a_str,
+                merchant=m_ent, account=a_ent, template_family=fam,
+                is_adversarial=is_adv, trap_type=t_type,
             )
 
-        choice = rng.choice(["sms", "upi", "card", "gpay"])
-        if choice == "sms":
-            text = f"Aapke {bank} A/c {acc} se Rs.{amt_str} {merch} ko UPI se transfer hue Ref {ref}"
-            return _build_sample(
-                sample_id=sample_id, task_type="notification", language="hinglish", channel="bank_sms",
-                text=text, label="EXPENSE", amount_val=amt_val, amount_str=amt_str,
-                merchant=merch, account=acc, template_family="train_notif_hinglish_sms",
-            )
-        if choice == "card":
-            text = f"{bank} card {acc} se {merch} par Rs {amt_str} kharch hue {date}"
-            return _build_sample(
-                sample_id=sample_id, task_type="notification", language="hinglish", channel="bank_sms",
-                text=text, label="EXPENSE", amount_val=amt_val, amount_str=amt_str,
-                merchant=merch, account=acc, template_family="train_notif_hinglish_card",
-            )
-        if choice == "gpay":
-            text = f"Google Pay se {merch} ko ₹{amt_str} bheje gaye ({acc})"
-            return _build_sample(
-                sample_id=sample_id, task_type="notification", language="hinglish", channel="upi_push",
-                text=text, label="EXPENSE", amount_val=amt_val, amount_str=amt_str,
-                merchant=merch, account=acc, template_family="train_notif_hinglish_gpay",
-            )
-        text = f"PhonePe par {merch} ko ₹{amt_str} payment successful hua"
+        specs = [
+            ("train_notif_hinglish_sms", "bank_sms", f"Aapke {bank} A/c {acc} se Rs.{amt_str} {merch} ko UPI se transfer hue Ref {ref}", merch, acc, False),
+            ("train_notif_hinglish_card", "bank_sms", f"{bank} card {acc} se {merch} par Rs {amt_str} kharch hue {date}", merch, acc, False),
+            ("train_notif_hinglish_gpay", "upi_push", f"Google Pay se {merch} ko ₹{amt_str} bheje gaye ({acc})", merch, acc, False),
+            ("train_notif_hinglish_upi", "upi_push", f"PhonePe par {merch} ko ₹{amt_str} payment successful hua", merch, None, False),
+            ("train_notif_exp_hi_kat_gaye", "bank_sms", f"{bank} {acc} se {merch} ke liye ₹{amt_str} kat gaye {date}", merch, acc, False),
+            ("train_notif_exp_hi_bal_first", "bank_sms", f"Bal Rs {decoy_bal} bacha hai, {merch} par ₹{amt_str} pay karne ke baad ({acc})", merch, acc, True),
+            ("train_notif_exp_hi_kharch", "upi_push", f"Paytm se {merch} par Rs {amt_str} kharch kiye ({date})", merch, None, False),
+            ("train_notif_exp_hi_mangwaya", "commerce_push", f"{merch} se ₹{amt_str} ka order confirm hua, payment done", merch, None, False),
+            ("train_notif_exp_hi_diye", "upi_push", f"Aapne {merch} ko ₹{amt_str} diye {bank} {acc} se", merch, acc, False),
+            ("train_notif_exp_hi_liya", "commerce_push", f"{merch} se Rs {amt_str} ka saman liya, UPI paid from {acc}", merch, acc, False),
+        ]
+        fam, ch, text, m_ent, a_ent, is_adv = rng.choice(specs)
         return _build_sample(
-            sample_id=sample_id, task_type="notification", language="hinglish", channel="upi_push",
+            sample_id=sample_id, task_type="notification", language="hinglish", channel=ch,
             text=text, label="EXPENSE", amount_val=amt_val, amount_str=amt_str,
-            merchant=merch, account=None, template_family="train_notif_hinglish_upi",
+            merchant=m_ent, account=a_ent, template_family=fam, is_adversarial=is_adv,
         )
 
     if label == "INCOME":
         if language == "en":
-            variant = rng.choice(["bank_cr", "upi_recv", "refund"])
-            if variant == "bank_cr":
-                text = f"{bank} A/c {acc} credited with INR {amt_str} on {date} from {person} Ref {ref}"
-                return _build_sample(
-                    sample_id=sample_id, task_type="notification", language="en", channel="bank_sms",
-                    text=text, label="INCOME", amount_val=amt_val, amount_str=amt_str,
-                    merchant=person, account=acc, template_family="train_notif_income_bank",
-                )
-            if variant == "upi_recv":
-                app = rng.choice(["Google Pay", "PhonePe", "Paytm"])
-                text = f"Received ₹{amt_str} from {person} via {app} into {acc}"
-                return _build_sample(
-                    sample_id=sample_id, task_type="notification", language="en", channel="upi_push",
-                    text=text, label="INCOME", amount_val=amt_val, amount_str=amt_str,
-                    merchant=person, account=acc, template_family="train_notif_income_upi",
-                )
-            text = f"Refund of Rs.{amt_str} from {merch} credited to {bank} A/c {acc}"
+            app = rng.choice(["Google Pay", "PhonePe", "Paytm"])
+            specs = [
+                ("train_notif_income_bank", "bank_sms", f"{bank} A/c {acc} credited with INR {amt_str} on {date} from {person} Ref {ref}", person, acc, False),
+                ("train_notif_income_upi", "upi_push", f"Received ₹{amt_str} from {person} via {app} into {acc}", person, acc, False),
+                ("train_notif_income_refund", "bank_sms", f"Refund of Rs.{amt_str} from {merch} credited to {bank} A/c {acc}", merch, acc, False),
+                ("train_notif_inc_en_salary", "bank_sms", f"Salary of Rs {amt_str} credited to {bank} {acc} on {date}. Avl Bal Rs {decoy_bal}", bank, acc, False),
+                ("train_notif_inc_en_bal_after", "bank_sms", f"Bal is Rs {decoy_bal} after {person} transferred Rs {amt_str} to {bank} {acc}", person, acc, True),
+                ("train_notif_inc_en_cashback_real", "upi_push", f"Cashback of ₹{amt_str} from {merch} deposited into {bank} {acc}", merch, acc, False),
+                ("train_notif_inc_en_deposited", "bank_sms", f"INR {amt_str} deposited in {bank} A/c {acc} by {person} on {date}", person, acc, False),
+            ]
+            fam, ch, text, m_ent, a_ent, is_adv = rng.choice(specs)
             return _build_sample(
-                sample_id=sample_id, task_type="notification", language="en", channel="bank_sms",
+                sample_id=sample_id, task_type="notification", language="en", channel=ch,
                 text=text, label="INCOME", amount_val=amt_val, amount_str=amt_str,
-                merchant=merch, account=acc, template_family="train_notif_income_refund",
+                merchant=m_ent, account=a_ent, template_family=fam, is_adversarial=is_adv,
             )
-        if rng.random() < 0.5:
-            text = f"Aapke {bank} A/c {acc} me {person} se ₹{amt_str} jama hue Ref {ref}"
-            return _build_sample(
-                sample_id=sample_id, task_type="notification", language="hinglish", channel="bank_sms",
-                text=text, label="INCOME", amount_val=amt_val, amount_str=amt_str,
-                merchant=person, account=acc, template_family="train_notif_income_hinglish",
-            )
-        text = f"{person} ne PhonePe se ₹{amt_str} bheje aapke {acc} me"
+
+        specs = [
+            ("train_notif_income_hinglish", "bank_sms", f"Aapke {bank} A/c {acc} me {person} se ₹{amt_str} jama hue Ref {ref}", person, acc, False),
+            ("train_notif_income_hinglish_upi", "upi_push", f"{person} ne PhonePe se ₹{amt_str} bheje aapke {acc} me", person, acc, False),
+            ("train_notif_inc_hi_aaye", "bank_sms", f"{bank} {acc} me {person} se Rs {amt_str} aaye hain {date}", person, acc, False),
+            ("train_notif_inc_hi_mila", "upi_push", f"Aapko {person} se ₹{amt_str} mila Google Pay par ({acc})", person, acc, False),
+            ("train_notif_inc_hi_salary", "bank_sms", f"Salary ke ₹{amt_str} aapke {bank} {acc} me credit ho gaye", bank, acc, False),
+            ("train_notif_inc_hi_refund", "bank_sms", f"{merch} se ₹{amt_str} ka refund aapke {bank} {acc} me wapas aaya", merch, acc, False),
+        ]
+        fam, ch, text, m_ent, a_ent, is_adv = rng.choice(specs)
         return _build_sample(
-            sample_id=sample_id, task_type="notification", language="hinglish", channel="upi_push",
+            sample_id=sample_id, task_type="notification", language="hinglish", channel=ch,
             text=text, label="INCOME", amount_val=amt_val, amount_str=amt_str,
-            merchant=person, account=acc, template_family="train_notif_income_hinglish_upi",
+            merchant=m_ent, account=a_ent, template_family=fam, is_adversarial=is_adv,
         )
 
     if label == "BILL_OR_ORDER_ALERT":
         if language == "en":
-            variant = rng.choice(["expiry", "autopay", "recharge", "cod", "cc_bill"])
-            if variant == "expiry":
-                p_amt = float(rng.choice([239, 349, 666, 749]))
-                p_str = str(int(p_amt))
-                text = f"Airtel Alert: Your plan expires in {rng.randint(1, 3)} days. Recharge with Rs. {p_str} to continue."
-                return _build_sample(
-                    sample_id=sample_id, task_type="notification", language="en", channel="bill_alert",
-                    text=text, label="BILL_OR_ORDER_ALERT", amount_val=p_amt, amount_str=p_str,
-                    merchant="Airtel", account=None, template_family="train_notif_bill_expiry",
-                )
-            if variant == "autopay":
-                sub = rng.choice(["Netflix", "YouTube Premium", "Apple Services"])
-                s_amt = float(rng.choice([149, 199, 649]))
-                s_str = str(int(s_amt))
-                text = f"Autopay of Rs. {s_str} for {sub} on {bank} A/c {acc} failed due to insufficient balance."
-                return _build_sample(
-                    sample_id=sample_id, task_type="notification", language="en", channel="bill_alert",
-                    text=text, label="BILL_OR_ORDER_ALERT", amount_val=s_amt, amount_str=s_str,
-                    merchant=sub, account=acc, template_family="train_notif_bill_autopay",
-                )
-            if variant == "recharge":
-                telco = rng.choice(["Airtel", "Vi", "BSNL", "Tata Play"])
-                p_amt = float(rng.choice([199, 249, 399, 499]))
-                p_str = str(int(p_amt))
-                text = f"{telco} recharge {p_str} due {date}"
-                return _build_sample(
-                    sample_id=sample_id, task_type="notification", language="en", channel="bill_alert",
-                    text=text, label="BILL_OR_ORDER_ALERT", amount_val=p_amt, amount_str=p_str,
-                    merchant=telco, account=None, template_family="train_notif_bill_recharge",
-                )
-            if variant == "cod":
-                text = f"Your {merch} order of ₹{amt_str} is out for delivery (Pay on delivery)."
-                return _build_sample(
-                    sample_id=sample_id, task_type="notification", language="en", channel="commerce_push",
-                    text=text, label="BILL_OR_ORDER_ALERT", amount_val=amt_val, amount_str=amt_str,
-                    merchant=merch, account=None, template_family="train_notif_bill_cod",
-                )
-            text = f"{bank} Credit Card {acc} bill of ₹{amt_str} is generated and due on {date}."
+            telco = rng.choice(["Airtel", "Vi", "BSNL", "Tata Play"])
+            sub = rng.choice(["Netflix", "YouTube Premium", "Apple Services"])
+            p_amt = float(rng.choice([199, 249, 399, 499]))
+            p_str = str(int(p_amt))
+            s_amt = float(rng.choice([149, 199, 649]))
+            s_str = str(int(s_amt))
+            specs = [
+                ("train_notif_bill_expiry", "bill_alert", f"Airtel Alert: Your plan expires in {rng.randint(1, 3)} days. Recharge with Rs. {p_str} to continue.", "Airtel", None, p_amt, p_str),
+                ("train_notif_bill_autopay", "bill_alert", f"Autopay of Rs. {s_str} for {sub} on {bank} A/c {acc} failed due to insufficient balance.", sub, acc, s_amt, s_str),
+                ("train_notif_bill_recharge", "bill_alert", f"{telco} recharge {p_str} due {date}", telco, None, p_amt, p_str),
+                ("train_notif_bill_cod", "commerce_push", f"Your {merch} order of ₹{amt_str} is out for delivery (Pay on delivery).", merch, None, amt_val, amt_str),
+                ("train_notif_bill_cc", "bill_alert", f"{bank} Credit Card {acc} bill of ₹{amt_str} is generated and due on {date}.", bank, acc, amt_val, amt_str),
+                ("train_notif_bill_en_upcoming_si", "bill_alert", f"Upcoming mandate: {merch} auto-debit of Rs {amt_str} scheduled for {date} on {acc}", merch, acc, amt_val, amt_str),
+                ("train_notif_bill_en_declined", "bill_alert", f"Payment of Rs {amt_str} to {merch} declined on {bank} {acc} - retry now", merch, acc, amt_val, amt_str),
+                ("train_notif_bill_en_min_due", "bill_alert", f"{bank} {acc} statement ready: Min due Rs {decoy_cb}.00, Total due Rs {amt_str}", bank, acc, amt_val, amt_str),
+            ]
+            fam, ch, text, m_ent, a_ent, b_val, b_str = rng.choice(specs)
             return _build_sample(
-                sample_id=sample_id, task_type="notification", language="en", channel="bill_alert",
-                text=text, label="BILL_OR_ORDER_ALERT", amount_val=amt_val, amount_str=amt_str,
-                merchant=bank, account=acc, template_family="train_notif_bill_cc",
+                sample_id=sample_id, task_type="notification", language="en", channel=ch,
+                text=text, label="BILL_OR_ORDER_ALERT", amount_val=b_val, amount_str=b_str,
+                merchant=m_ent, account=a_ent, template_family=fam,
             )
-        if rng.random() < 0.5:
-            text = f"Aapka {merch} bill ₹{amt_str} {date} tak due hai, jaldi pay karein"
-            return _build_sample(
-                sample_id=sample_id, task_type="notification", language="hinglish", channel="bill_alert",
-                text=text, label="BILL_OR_ORDER_ALERT", amount_val=amt_val, amount_str=amt_str,
-                merchant=merch, account=None, template_family="train_notif_bill_hinglish",
-            )
-        text = f"Aapka {merch} order ₹{amt_str} ka delivery ke liye nikla hai (Pay on delivery)"
+
+        specs = [
+            ("train_notif_bill_hinglish", "bill_alert", f"Aapka {merch} bill ₹{amt_str} {date} tak due hai, jaldi pay karein", merch, None),
+            ("train_notif_bill_hinglish_cod", "commerce_push", f"Aapka {merch} order ₹{amt_str} ka delivery ke liye nikla hai (Pay on delivery)", merch, None),
+            ("train_notif_bill_hi_autopay_fail", "bill_alert", f"{merch} ka ₹{amt_str} wala auto-pay {bank} {acc} par fail ho gaya", merch, acc),
+            ("train_notif_bill_hi_recharge_due", "bill_alert", f"Aapka {merch} plan khatam hone wala hai, Rs {amt_str} se recharge karein", merch, None),
+            ("train_notif_bill_hi_cc_stmt", "bill_alert", f"{bank} card {acc} ka bill ₹{amt_str} generate hua hai, due date {date}", bank, acc),
+            ("train_notif_bill_hi_mandate", "bill_alert", f"Kal {merch} ke ₹{amt_str} ka standing instruction {acc} se katega", merch, acc),
+        ]
+        fam, ch, text, m_ent, a_ent = rng.choice(specs)
         return _build_sample(
-            sample_id=sample_id, task_type="notification", language="hinglish", channel="commerce_push",
+            sample_id=sample_id, task_type="notification", language="hinglish", channel=ch,
             text=text, label="BILL_OR_ORDER_ALERT", amount_val=amt_val, amount_str=amt_str,
-            merchant=merch, account=None, template_family="train_notif_bill_hinglish_cod",
+            merchant=m_ent, account=a_ent, template_family=fam,
         )
 
     # SPAM_PROMO_OTP
     otp = _random_otp(rng)
     if language == "en":
-        variant = rng.choice(["catalog", "credit", "otp", "phish"])
-        if variant == "catalog":
-            price = rng.choice([49, 69, 99, 129, 149])
-            app = rng.choice(["Zepto", "Blinkit", "Swiggy", "Zomato"])
-            text = f"Flat 40% OFF on {app}! Buy Cold Coffee (250 ml) @ ₹{price} today #{rng.randint(10,99)}."
-            fam = "train_notif_spam_catalog"
-        elif variant == "credit":
-            limit = rng.choice(["75,000", "1,20,000", "2,50,000"])
-            text = f"Congratulations! Pre-approved personal loan limit of Rs {limit} at 0% EMI. Ref #{rng.randint(100,999)}!"
-            fam = "train_notif_spam_credit"
-        elif variant == "otp":
-            text = f"Your OTP for Rs. {amt_str} transaction at {merch} is {otp}. Do not share with anyone."
-            fam = "train_notif_spam_otp"
-        else:
-            text = f"URGENT: Your {bank} KYC is suspended! Claim Rs {amt_str} reward via bit.ly/kyc-{rng.randint(10,99)}"
-            fam = "train_notif_spam_phish"
+        price = rng.choice([49, 69, 99, 129, 149])
+        app = rng.choice(["Zepto", "Blinkit", "Swiggy", "Zomato"])
+        limit = rng.choice(["75,000", "1,20,000", "2,50,000"])
+        specs = [
+            ("train_notif_spam_catalog", f"Flat 40% OFF on {app}! Buy Cold Coffee (250 ml) @ ₹{price} today #{rng.randint(10,99)}."),
+            ("train_notif_spam_credit", f"Congratulations! Pre-approved personal loan limit of Rs {limit} at 0% EMI. Ref #{rng.randint(100,999)}!"),
+            ("train_notif_spam_otp", f"Your OTP for Rs. {amt_str} transaction at {merch} is {otp}. Do not share with anyone."),
+            ("train_notif_spam_phish", f"URGENT: Your {bank} KYC is suspended! Claim Rs {amt_str} reward via bit.ly/kyc-{rng.randint(10,99)}"),
+            ("train_notif_spam_en_cart_wait", f"Items worth Rs {amt_str} left in your {merch} cart - checkout now for free delivery!"),
+            ("train_notif_spam_en_promo_wallet", f"Rs {amt_str} bonus added to your {merch} promotional wallet - expires tonight #{rng.randint(10,99)}"),
+            ("train_notif_spam_en_fake_due", f"Avoid late charges on Rs {amt_str} - tap {merch} VIP rewards link to unlock offer"),
+            ("train_notif_spam_en_scratch", f"You won a scratch card worth up to Rs {amt_str} on {app}! Claim before 11 PM"),
+            ("train_notif_spam_en_kyc_urgent", f"One-time password {otp} for {bank} login verification. Never share OTP."),
+        ]
+        fam, text = rng.choice(specs)
         return _build_sample(
             sample_id=sample_id, task_type="notification", language="en", channel="promo_spam",
             text=text, label="SPAM_PROMO_OTP", amount_val=None, amount_str=None,
             merchant=None, account=None, template_family=fam, is_adversarial=True,
         )
-    if rng.random() < 0.55:
-        text = f"Aapka OTP ₹{amt_str} ke transaction ke liye {otp} hai, kisi se share na karein"
-        fam = "train_notif_spam_hinglish"
-    else:
-        text = f"Dhamaka offer! {merch} par ₹{amt_str} tak ka discount paayein sirf aaj #{rng.randint(10,99)}"
-        fam = "train_notif_spam_hinglish_offer"
+
+    limit = rng.choice(["50,000", "80,000", "1,50,000"])
+    specs = [
+        ("train_notif_spam_hinglish", f"Aapka OTP ₹{amt_str} ke transaction ke liye {otp} hai, kisi se share na karein"),
+        ("train_notif_spam_hinglish_offer", f"Dhamaka offer! {merch} par ₹{amt_str} tak ka discount paayein sirf aaj #{rng.randint(10,99)}"),
+        ("train_notif_spam_hi_wallet_bonus", f"Aapke {merch} promo wallet me ₹{amt_str} bonus aaya hai, abhi shop karein!"),
+        ("train_notif_spam_hi_loan_pre", f"Badhai ho! ₹{limit} ka pre-approved loan aapke {bank} app me ready hai, turant lein"),
+        ("train_notif_spam_hi_cart_bait", f"{merch} cart me ₹{amt_str} ka order wait kar raha hai, jaldi checkout karein"),
+        ("train_notif_spam_hi_cashback_jeeto", f"Aaj hi {merch} se order karke ₹{amt_str} tak cashback jeeto #{rng.randint(10,99)}"),
+        ("train_notif_spam_hi_fake_fee", f"KYC update zaroori hai! {bank} reward ₹{amt_str} claim karne ke liye link kholein"),
+    ]
+    fam, text = rng.choice(specs)
     return _build_sample(
         sample_id=sample_id, task_type="notification", language="hinglish", channel="promo_spam",
         text=text, label="SPAM_PROMO_OTP", amount_val=None, amount_str=None,
@@ -461,94 +422,140 @@ def _generate_train_voice(
 
     if label == "EXPENSE":
         if language == "en":
-            text = rng.choice([f"Spent ₹{amt_str} at {merch}", f"Paid Rs. {amt_str} for {merch}"])
-            return _build_sample(
-                sample_id=sample_id, task_type="voice", language="en", channel="voice_clause",
-                text=text, label="EXPENSE", amount_val=amt_val, amount_str=amt_str,
-                merchant=merch, account=None, template_family="train_voice_expense_en",
-            )
-        text = rng.choice([
-            f"Maine {merch} par {amt_str} kharch kiye",
-            f"Aaj {merch} ko {amt_str} diya UPI se",
-        ])
+            specs = [
+                ("train_voice_exp_en_spent", f"Spent ₹{amt_str} at {merch}", merch),
+                ("train_voice_exp_en_paid", f"Paid Rs. {amt_str} for {merch}", merch),
+                ("train_voice_exp_en_ordered", f"Ordered food from {merch} for {amt_str}", merch),
+                ("train_voice_exp_en_bought", f"Bought groceries at {merch} worth {amt_str}", merch),
+                ("train_voice_exp_en_charged", f"Got charged {amt_str} at {merch} today", merch),
+                ("train_voice_exp_en_coffee", f"Had coffee at {merch} for {amt_str} rupees", merch),
+                ("train_voice_exp_en_cab", f"Booked a cab on {merch} for {amt_str}", merch),
+            ]
+        else:
+            specs = [
+                ("train_voice_exp_hi_kharch", f"Maine {merch} par {amt_str} kharch kiye", merch),
+                ("train_voice_exp_hi_diya_upi", f"Aaj {merch} ko {amt_str} diya UPI se", merch),
+                ("train_voice_exp_hi_mangwaya", f"{merch} se {amt_str} ka saman mangwaya", merch),
+                ("train_voice_exp_hi_liya", f"{merch} se {amt_str} me lunch liya", merch),
+                ("train_voice_exp_hi_kat_gaye", f"Mere account se {merch} par {amt_str} kat gaye", merch),
+                ("train_voice_exp_hi_diye_pe", f"Chai aur snacks pe {amt_str} diye {merch} par", merch),
+                ("train_voice_exp_hi_bill_bhara", f"{merch} ka {amt_str} bill bhar diya", merch),
+            ]
+        fam, text, m_ent = rng.choice(specs)
         return _build_sample(
-            sample_id=sample_id, task_type="voice", language="hinglish", channel="voice_clause",
+            sample_id=sample_id, task_type="voice", language=language, channel="voice_clause",
             text=text, label="EXPENSE", amount_val=amt_val, amount_str=amt_str,
-            merchant=merch, account=None, template_family="train_voice_expense_hinglish",
+            merchant=m_ent, account=None, template_family=fam,
         )
 
     if label == "INCOME":
         if language == "en":
-            text = f"Received ₹{amt_str} from {person}"
-            return _build_sample(
-                sample_id=sample_id, task_type="voice", language="en", channel="voice_clause",
-                text=text, label="INCOME", amount_val=amt_val, amount_str=amt_str,
-                merchant=person, account=None, template_family="train_voice_income_en",
-            )
-        text = rng.choice([
-            f"{person} ne mujhe {amt_str} bheje",
-            f"Salary bonus {amt_str} mila {person} se",
-        ])
+            specs = [
+                ("train_voice_inc_en_received", f"Received ₹{amt_str} from {person}", person),
+                ("train_voice_inc_en_salary", f"Got salary of ₹{amt_str} from {person}", person),
+                ("train_voice_inc_en_freelance", f"Freelance project with {person} paid me {amt_str}", person),
+                ("train_voice_inc_en_stipend", f"Stipend of {amt_str} credited from {person}", person),
+                ("train_voice_inc_en_cashback", f"Got {amt_str} cashback from {merch}", merch),
+                ("train_voice_inc_en_client_sent", f"{person} sent me {amt_str} for design work", person),
+            ]
+        else:
+            specs = [
+                ("train_voice_inc_hi_bheje", f"{person} ne mujhe {amt_str} bheje", person),
+                ("train_voice_inc_hi_mila", f"Salary bonus {amt_str} mila {person} se", person),
+                ("train_voice_inc_hi_salary_aayi", f"Aaj meri salary {amt_str} aayi {person} se", person),
+                ("train_voice_inc_hi_freelance_aaya", f"Freelance ka {amt_str} aaya {person} se", person),
+                ("train_voice_inc_hi_family_aaye", f"Ghar se {person} ne {amt_str} bheje hain", person),
+                ("train_voice_inc_hi_cashback_mila", f"{merch} se {amt_str} cashback mila", merch),
+            ]
+        fam, text, m_ent = rng.choice(specs)
         return _build_sample(
-            sample_id=sample_id, task_type="voice", language="hinglish", channel="voice_clause",
+            sample_id=sample_id, task_type="voice", language=language, channel="voice_clause",
             text=text, label="INCOME", amount_val=amt_val, amount_str=amt_str,
-            merchant=person, account=None, template_family="train_voice_income_hinglish",
+            merchant=m_ent, account=None, template_family=fam,
         )
 
     if label == "LENT":
         if language == "en":
-            text, m_ent, fam = f"Lent ₹{amt_str} to {person}", person, "train_voice_lent_en"
+            specs = [
+                ("train_voice_lent_en_to", f"Lent ₹{amt_str} to {person}"),
+                ("train_voice_lent_en_loan", f"Gave a loan of {amt_str} to {person}"),
+                ("train_voice_lent_en_friend", f"Paid {amt_str} for {person} who will pay back"),
+                ("train_voice_lent_en_fronted", f"Fronted {amt_str} cash to {person}"),
+            ]
         else:
-            text = rng.choice([
-                f"Maine {person} ko {amt_str} udhar diye",
-                f"{person} ko {amt_str} diya baad me dega",
-            ])
-            m_ent, fam = person, "train_voice_lent_hinglish"
+            specs = [
+                ("train_voice_lent_hi_udhar_diye", f"Maine {person} ko {amt_str} udhar diye"),
+                ("train_voice_lent_hi_baad_me", f"{person} ko {amt_str} diya baad me dega"),
+                ("train_voice_lent_hi_lend_kiya", f"{person} ko {amt_str} lend kiya hai"),
+                ("train_voice_lent_hi_udhar_bheja", f"Dost {person} ko {amt_str} udhar bheja"),
+            ]
+        fam, text = rng.choice(specs)
         return _build_sample(
             sample_id=sample_id, task_type="voice", language=language, channel="voice_clause",
             text=text, label="LENT", amount_val=amt_val, amount_str=amt_str,
-            merchant=m_ent, account=None, template_family=fam,
+            merchant=person, account=None, template_family=fam,
         )
 
     if label == "BORROWED":
         if language == "en":
-            text, m_ent, fam = f"Borrowed ₹{amt_str} from {person}", person, "train_voice_borrowed_en"
+            specs = [
+                ("train_voice_borr_en_from", f"Borrowed ₹{amt_str} from {person}"),
+                ("train_voice_borr_en_took", f"Took {amt_str} loan from {person}"),
+                ("train_voice_borr_en_owe", f"Owe {person} {amt_str} for yesterday"),
+                ("train_voice_borr_en_advance", f"Got {amt_str} advance from {person} to repay later"),
+            ]
         else:
-            text = rng.choice([
-                f"Maine {person} se {amt_str} udhar liye",
-                f"{person} se {amt_str} liye hain kal dunga",
-            ])
-            m_ent, fam = person, "train_voice_borrowed_hinglish"
+            specs = [
+                ("train_voice_borr_hi_udhar_liye", f"Maine {person} se {amt_str} udhar liye"),
+                ("train_voice_borr_hi_kal_dunga", f"{person} se {amt_str} liye hain kal dunga"),
+                ("train_voice_borr_hi_borrow", f"{person} se {amt_str} borrow kiya aaj"),
+                ("train_voice_borr_hi_mangwaya", f"Emergency me {person} se {amt_str} udhar mangwaya"),
+            ]
+        fam, text = rng.choice(specs)
         return _build_sample(
             sample_id=sample_id, task_type="voice", language=language, channel="voice_clause",
             text=text, label="BORROWED", amount_val=amt_val, amount_str=amt_str,
-            merchant=m_ent, account=None, template_family=fam,
+            merchant=person, account=None, template_family=fam,
         )
 
     if label == "SPLIT_RETURN":
         if language == "en":
-            text, m_ent, fam = f"{person} returned ₹{amt_str} for dinner split", person, "train_voice_split_en"
+            specs = [
+                ("train_voice_split_en_returned", f"{person} returned ₹{amt_str} for dinner split"),
+                ("train_voice_split_en_share", f"{person} paid back {amt_str} share for cab"),
+                ("train_voice_split_en_settled", f"Split settled: {person} gave {amt_str}"),
+                ("train_voice_split_en_refunded", f"{person} refunded {amt_str} for movie tickets"),
+            ]
         else:
-            text = rng.choice([
-                f"{person} ne {amt_str} split ke wapas kiye",
-                f"{person} ne {amt_str} return kiye dinner ke",
-            ])
-            m_ent, fam = person, "train_voice_split_hinglish"
+            specs = [
+                ("train_voice_split_hi_wapas", f"{person} ne {amt_str} split ke wapas kiye"),
+                ("train_voice_split_hi_return", f"{person} ne {amt_str} return kiye dinner ke"),
+                ("train_voice_split_hi_hisab", f"{person} ne {amt_str} dekar hisab clear kiya"),
+                ("train_voice_split_hi_share", f"Trip split ke {amt_str} {person} ne bheje"),
+            ]
+        fam, text = rng.choice(specs)
         return _build_sample(
             sample_id=sample_id, task_type="voice", language=language, channel="voice_clause",
             text=text, label="SPLIT_RETURN", amount_val=amt_val, amount_str=amt_str,
-            merchant=m_ent, account=None, template_family=fam,
+            merchant=person, account=None, template_family=fam,
         )
 
     # SAVINGS
     if language == "en":
-        text, m_ent, fam = f"Put ₹{amt_str} into SIP savings", "SIP", "train_voice_savings_en"
+        specs = [
+            ("train_voice_sav_en_sip", f"Put ₹{amt_str} into SIP savings", "SIP"),
+            ("train_voice_sav_en_rd", f"Deposited {amt_str} in RD account", "RD"),
+            ("train_voice_sav_en_fd", f"Locked {amt_str} into fixed deposit FD", "FD"),
+            ("train_voice_sav_en_piggy", f"Saved {amt_str} in my savings goal", "savings"),
+        ]
     else:
-        text = rng.choice([
-            f"Maine {amt_str} SIP me daale",
-            f"FD me {amt_str} jama kiye bachat ke liye",
-        ])
-        m_ent, fam = ("SIP" if "SIP" in text else "FD"), "train_voice_savings_hinglish"
+        specs = [
+            ("train_voice_sav_hi_sip", f"Maine {amt_str} SIP me daale", "SIP"),
+            ("train_voice_sav_hi_fd", f"FD me {amt_str} jama kiye bachat ke liye", "FD"),
+            ("train_voice_sav_hi_bachat", f"Aaj {amt_str} bachat me side rakhe", "bachat"),
+            ("train_voice_sav_hi_rd", f"RD me {amt_str} bheje monthly savings ke", "RD"),
+        ]
+    fam, text, m_ent = rng.choice(specs)
     return _build_sample(
         sample_id=sample_id, task_type="voice", language=language, channel="voice_clause",
         text=text, label="SAVINGS", amount_val=amt_val, amount_str=amt_str,
@@ -849,9 +856,9 @@ def _sample_notif_label(rng: random.Random) -> str:
 
 def _sample_voice_label(rng: random.Random) -> str:
     r = rng.random()
-    if r < 0.28:
+    if r < 0.25:
         return "EXPENSE"
-    if r < 0.44:
+    if r < 0.45:
         return "INCOME"
     if r < 0.60:
         return "LENT"

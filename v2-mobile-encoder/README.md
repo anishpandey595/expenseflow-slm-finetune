@@ -25,12 +25,12 @@ Shared WordPiece Encoder Backbone (< 45 MB INT8 ONNX)
 
 ## Dataset Statistics (`data/train.jsonl` & `data/eval_hard.jsonl`)
 
-Generated deterministically via `src/dataset_generator.py` (`TRAIN_SEED=202601`, `EVAL_SEED=202602`) with **0 exact/normalized text overlap**, **0 template-family overlap** (`39` train template families vs `33` disjoint OOD eval template families), and **0 real PII**:
+Generated deterministically via `src/dataset_generator.py` (`TRAIN_SEED=202601`, `EVAL_SEED=202602`) with **0 exact/normalized text overlap**, **0 template-family overlap** (`125` compositional train template families vs `33` disjoint OOD eval template families), and **0 real PII**:
 
 | Split | Total Rows | Notification | Voice | English (`en`) | Hinglish (`hinglish`) |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `train.jsonl` | 25,000 | 15,972 (63.9%) | 9,028 (36.1%) | 13,442 (53.8%) | 11,558 (46.2%) |
-| `eval_hard.jsonl` | 1,000 | 610 (61.0%) | 390 (39.0%) | 517 (51.7%) | 483 (48.3%) |
+| `train.jsonl` | 25,000 | 16,090 (64.4%) | 8,910 (35.6%) | 13,696 (54.8%) | 11,304 (45.2%) |
+| `eval_hard.jsonl` | 1,000 | 597 (59.7%) | 403 (40.3%) | 541 (54.1%) | 459 (45.9%) |
 
 `eval_hard.jsonl` is a strict **Out-of-Distribution (OOD)** adversarial benchmark featuring unseen fintechs (`Jupiter`, `Slice`, `Fi Money`, `Federal Bank`, `Canara Bank`, `IDFC FIRST`, `Saraswat Bank`), multi-number balance/cashback-first SMS traps, disguised bank-style promo/loan/cart baits, dual-head conflicts (`"Jio recharge 299"`), and conversational Hinglish slang (`"ram ne usko 150 diya"`, `"kal raat coffee pe 180 uda diye"`, `"nishtha ne 50 return kiye instamart ke"`).
 
@@ -40,13 +40,25 @@ Evaluated on OOD `data/eval_hard.jsonl` (`n=1,000`) using `src/baseline_rules.py
 
 | Metric | Overall | English (`en`) | Hinglish (`hinglish`) |
 | --- | ---: | ---: | ---: |
-| Notification Macro-F1 | 0.6903 | 0.6572 | 0.6963 |
-| Notification Spam FPR | 0.1746 | 0.0000 | 0.4583 |
-| Voice Macro-F1 | 0.6759 | 0.6128 | 0.6094 |
-| Amount Exact Match | 0.8066 | 0.7289 | 0.8851 |
-| Merchant Entity F1 | 0.5200 | 0.5124 | 0.5269 |
+| Notification Macro-F1 | 0.7081 | 0.6721 | 0.7215 |
+| Notification Spam FPR | 0.1518 | 0.0000 | 0.4474 |
+| Voice Macro-F1 | 0.6805 | 0.6031 | 0.6080 |
+| Amount Exact Match | 0.8074 | 0.7409 | 0.8812 |
+| Merchant Entity F1 | 0.4969 | 0.4744 | 0.5182 |
 
-On genuine OOD inputs, deterministic regex/keyword rules suffer a `45.83%` Hinglish Spam FPR (`17.46%` overall) and `80.66%` Amount Exact Match (failing multi-number balance/cashback-first traps) — establishing a realistic, uninflated baseline for Phase 2 neural encoder training.
+On genuine OOD inputs, deterministic regex/keyword rules suffer a `44.74%` Hinglish Spam FPR (`15.18%` overall) and `80.74%` Amount Exact Match (failing multi-number balance/cashback-first traps) — establishing a realistic, uninflated baseline for Phase 2 neural encoder training.
+
+## v2.1 Upgrade (Diagnostic-Driven Fixes)
+
+Our v2.0 Kaggle CPU diagnostic (`MiniLM-L12`) exposed three root causes on strict OOD evaluation:
+1. **Voice `INCOME` 0/66 collapse & 39-template memorization** (OOD Notif F1 `0.6063`, Voice F1 `0.4172`): Rigid 39-template training caused the encoder to memorize surface tokens (`"diye" == LENT`, `"se" == SPLIT_RETURN`) and under-predict Voice `INCOME`.
+2. **ONNX `batch_size=1` LayerNorm freeze**: Default `torch.onnx.export` froze static batch dims on `LayerNorm`.
+3. **Raw `[CLS]` pooling & overconfident cross-entropy**: Hurt generalization on unseen OOD phrasings.
+
+**v2.1 Architectural Fixes (without weakening `eval_hard.jsonl`)**:
+- **125 Compositional Train Template Families** (`src/dataset_generator.py`): Broad English + Romanized Hinglish verb/preposition diversity (`paid/spent/ordered/bought/charged/deducted/kat gaye/kharch kiye/mangwaya/liya/diye` across EXPENSE vs LENT), balanced Voice `INCOME` (`>= 1,200` rows), multi-number traps, and `BILL_OR_ORDER_ALERT` vs `SPAM_PROMO_OTP` contrast — keeping `eval_hard.jsonl` (`33` OOD families) 100% disjoint.
+- **Attention-Masked Mean Pooling + `Dropout(0.2)` + `label_smoothing=0.05`** (`DualHeadEdgeEncoder` in `notebooks/train_eval_v2_mobile_encoder.ipynb`) with `epochs=3` and `FAST_TOP2_ONLY = True` (defaulting to `MiniLM-L12` + `MiniLM-L6-v2`, with `MobileBERT` & `ELECTRA-Small` toggleable via `FAST_TOP2_ONLY = False`), plus automatic per-class `classification_report` and `confusion_matrix` diagnostics.
+- **Legacy TorchScript ONNX Export (`dynamo=False`, `opset_version=17`) + Dynamic Batch Verification**: Verifies `onnxruntime` inference on BOTH `batch_size=1` AND `batch_size=8` before `QUInt8` quantization and HuggingFace upload.
 
 ## Phase 2: Kaggle T4 4-Model Head-to-Head & INT8 ONNX Pipeline
 

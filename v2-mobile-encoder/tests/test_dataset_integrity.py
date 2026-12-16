@@ -61,9 +61,40 @@ def test_zero_template_family_leakage(train_samples, eval_samples):
     eval_families = {s.template_family for s in eval_samples}
     assert None not in train_families
     assert None not in eval_families
-    assert len(train_families) >= 35
+    assert len(train_families) >= 110
     assert len(eval_families) >= 25
     assert train_families.isdisjoint(eval_families)
+
+
+def test_train_jsonl_under_25mb():
+    assert TRAIN_PATH.stat().st_size < 25 * 1024 * 1024
+
+
+def test_train_voice_income_has_balanced_support(train_samples):
+    voice_inc = [s for s in train_samples if s.task_type == "voice" and s.label == "INCOME"]
+    assert len(voice_inc) >= 1200
+
+
+@pytest.mark.parametrize(
+    "verb_cue",
+    [
+        "paid",
+        "spent",
+        "ordered",
+        "bought",
+        "charged",
+        "diya",
+        "kharch kiye",
+        "mangwaya",
+        "kat gaye",
+        "salary",
+        "freelance",
+        "stipend",
+    ],
+)
+def test_train_covers_diverse_voice_verbs(train_samples, verb_cue):
+    voice_texts = [s.text.lower() for s in train_samples if s.task_type == "voice"]
+    assert any(verb_cue in t for t in voice_texts)
 
 
 @pytest.mark.parametrize(

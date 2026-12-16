@@ -69,9 +69,9 @@ if torch.cuda.is_available():
     print("GPU:", torch.cuda.get_device_name(0))
 """))
 
-    # Cell 2: HF_TOKEN + Git Clone + Dataset Verification
+    # Cell 2: HF_TOKEN (Kaggle + Colab) + Git Clone + Dataset Verification
     cells.append(_code_cell("""
-# Cell 2: Kaggle Secret HF_TOKEN + Repo Clone + Dataset Verification
+# Cell 2: Universal Kaggle/Colab HF_TOKEN + Repo Clone + Dataset Verification
 import json
 import os
 import subprocess
@@ -82,12 +82,24 @@ HF_TOKEN = os.environ.get("HF_TOKEN", "")
 if not HF_TOKEN:
     try:
         from kaggle_secrets import UserSecretsClient
-        HF_TOKEN = UserSecretsClient().get_secret("HF_TOKEN")
-        print("Loaded HF_TOKEN from Kaggle Secrets.")
-    except Exception as exc:
-        print("HF_TOKEN not found in Kaggle Secrets (HF push will be skipped):", exc)
+        HF_TOKEN = UserSecretsClient().get_secret("HF_TOKEN") or ""
+        if HF_TOKEN:
+            print("Loaded HF_TOKEN from Kaggle Secrets.")
+    except Exception:
+        pass
+if not HF_TOKEN:
+    try:
+        from google.colab import userdata
+        HF_TOKEN = userdata.get("HF_TOKEN") or ""
+        if HF_TOKEN:
+            print("Loaded HF_TOKEN from Google Colab Secrets.")
+    except Exception:
+        pass
+if not HF_TOKEN:
+    print("HF_TOKEN not found in env/Kaggle/Colab secrets (HF push will be skipped).")
 
-REPO_DIR = Path("/kaggle/working/expenseflow-slm-finetune")
+WORK_ROOT = Path("/kaggle/working") if Path("/kaggle/working").exists() else Path("/content")
+REPO_DIR = WORK_ROOT / "expenseflow-slm-finetune"
 if not REPO_DIR.exists():
     subprocess.check_call([
         "git", "clone", "--depth", "1",
@@ -103,7 +115,10 @@ from src.dataset_generator import normalize_text
 from src.evaluator import evaluate_predictions, load_jsonl_samples
 from src.modeling_spec import (
     BIO_TAG2ID,
+    DEFAULT_DROPOUT,
+    DEFAULT_LABEL_SMOOTHING,
     EXTERNAL_GPT2_BASELINE_ID,
+    FAST_TOP2_SHORT_NAMES,
     ID2BIO_TAG,
     ID2NOTIF_LABEL,
     ID2VOICE_LABEL,
@@ -118,7 +133,7 @@ from src.modeling_spec import (
     decode_subword_bio_to_word_tags,
     export_label_map,
 )
-from src.schema import LANGUAGES
+from src.schema import LANGUAGES, NOTIFICATION_LABELS, VOICE_LABELS
 
 train_samples = load_jsonl_samples(V2_DIR / "data" / "train.jsonl")
 eval_samples = load_jsonl_samples(V2_DIR / "data" / "eval_hard.jsonl")
@@ -143,9 +158,9 @@ print(
 )
 """))
 
-    # Cell 3: DualHeadEdgeEncoder + Masked Multi-Task Loss
+    # Cell 3: DualHeadEdgeEncoder (Attention-Masked Mean Pooling) + Masked Multi-Task Loss
     cells.append(_code_cell("""
-# Cell 3: Branchless DualHeadEdgeEncoder + Masked Multi-Task Loss
+# Cell 3: Branchless Attention-Masked Mean-Pooling DualHeadEdgeEncoder + Multi-Task Loss
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -153,9 +168,9 @@ from transformers import AutoModel
 
 
 class DualHeadEdgeEncoder(nn.Module):
-    \"\"\"Shared WordPiece encoder with branchless Notification, Voice, and BIO heads.\"\"\"
+    \"\"\"Shared WordPiece encoder with branchless Mean-Pooling Notification, Voice, and BIO heads.\"\"\"
 
-    def __init__(self, model_id: str, dropout_prob: float = 0.1) -> None:
+    def __init__(self, model_id: str, dropout_prob: float = DEFAULT_DROPOUT) -> None:
         super().__init__()
         self.backbone = AutoModel.from_pretrained(model_id)
         hidden_size = int(self.backbone.config.hidden_size)
@@ -171,9 +186,12 @@ class DualHeadEdgeEncoder(nn.Module):
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         outputs = self.backbone(input_ids=input_ids, attention_mask=attention_mask)
         seq_output = self.dropout(outputs.last_hidden_state)
-        cls_output = seq_output[:, 0, :]
-        notif_logits = self.notif_head(cls_output)
-        voice_logits = self.voice_head(cls_output)
+        mask_expanded = attention_mask.unsqueeze(-1).type_as(seq_output)
+        sum_embeddings = (seq_output * mask_expanded).sum(dim=1)
+        sum_mask = mask_expanded.sum(dim=1).clamp(min=1e-9)
+        pooled_output = self.dropout(sum_embeddings / sum_mask)
+        notif_logits = self.notif_head(pooled_output)
+        voice_logits = self.voice_head(pooled_output)
         bio_logits = self.bio_head(seq_output)
         return notif_logits, voice_logits, bio_logits
 
@@ -186,21 +204,26 @@ def compute_multitask_loss(
     notif_labels: torch.Tensor,
     voice_labels: torch.Tensor,
     bio_labels: torch.Tensor,
+    label_smoothing: float = DEFAULT_LABEL_SMOOTHING,
 ) -> torch.Tensor:
-    \"\"\"Masked multi-task loss: L_notif(task==0) + L_voice(task==1) + 1.5 * L_bio(label!=-100).\"\"\"
+    \"\"\"Masked multi-task loss with label smoothing on intent heads.\"\"\"
     device = notif_logits.device
     total_loss = torch.tensor(0.0, device=device)
 
     notif_mask = task_ids == 0
     if notif_mask.any():
         total_loss = total_loss + F.cross_entropy(
-            notif_logits[notif_mask], notif_labels[notif_mask]
+            notif_logits[notif_mask],
+            notif_labels[notif_mask],
+            label_smoothing=label_smoothing,
         )
 
     voice_mask = task_ids == 1
     if voice_mask.any():
         total_loss = total_loss + F.cross_entropy(
-            voice_logits[voice_mask], voice_labels[voice_mask]
+            voice_logits[voice_mask],
+            voice_labels[voice_mask],
+            label_smoothing=label_smoothing,
         )
 
     bio_loss = F.cross_entropy(
@@ -338,7 +361,10 @@ def train_export_and_benchmark(
     eval_ds = EdgeDataset(eval_samples, tokenizer, max_length=128)
     train_loader = DataLoader(train_ds, batch_size=batch_size, shuffle=True, num_workers=2, pin_memory=True)
 
-    model = DualHeadEdgeEncoder(model_id).to(device)
+    model = DualHeadEdgeEncoder(
+        model_id, dropout_prob=float(candidate.get("dropout", DEFAULT_DROPOUT))
+    ).to(device)
+    label_smoothing = float(candidate.get("label_smoothing", DEFAULT_LABEL_SMOOTHING))
     optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.01)
     total_steps = len(train_loader) * epochs
     scheduler = get_linear_schedule_with_warmup(
@@ -372,6 +398,7 @@ def train_export_and_benchmark(
                 loss = compute_multitask_loss(
                     n_logits, v_logits, b_logits,
                     task_ids, notif_labels, voice_labels, bio_labels,
+                    label_smoothing=label_smoothing,
                 )
 
             if not torch.isfinite(loss):
@@ -411,8 +438,8 @@ def train_export_and_benchmark(
     fp32_onnx_path = model_dir / "model_fp32.onnx"
     int8_onnx_path = model_dir / "model_int8.onnx"
 
-    dummy_ids = torch.ones((1, 128), dtype=torch.long)
-    dummy_mask = torch.ones((1, 128), dtype=torch.long)
+    dummy_ids = torch.ones((2, 128), dtype=torch.long)
+    dummy_mask = torch.ones((2, 128), dtype=torch.long)
     torch.onnx.export(
         model,
         (dummy_ids, dummy_mask),
@@ -428,6 +455,7 @@ def train_export_and_benchmark(
         },
         opset_version=17,
         do_constant_folding=True,
+        dynamo=False,
     )
 
     quantize_dynamic(
@@ -439,7 +467,7 @@ def train_export_and_benchmark(
     fp32_mb = round(fp32_onnx_path.stat().st_size / (1024 * 1024), 2)
     int8_mb = round(int8_onnx_path.stat().st_size / (1024 * 1024), 2)
 
-    # PyTorch vs INT8 ONNX parity + CPU P50/P95 latency over 100 eval rows
+    # PyTorch vs INT8 ONNX parity + dynamic batch_size=1 AND batch_size=8 check
     sess_opts = ort.SessionOptions()
     sess_opts.intra_op_num_threads = 2
     ort_sess = ort.InferenceSession(
@@ -447,6 +475,14 @@ def train_export_and_benchmark(
         sess_options=sess_opts,
         providers=["CPUExecutionProvider"],
     )
+    for test_bs in (1, 8):
+        test_ids = np.ones((test_bs, 64), dtype=np.int64)
+        test_mask = np.ones((test_bs, 64), dtype=np.int64)
+        out_n, out_v, out_b = ort_sess.run(None, {"input_ids": test_ids, "attention_mask": test_mask})
+        assert out_n.shape == (test_bs, len(NOTIF_LABEL2ID)), f"Bad notif shape {out_n.shape}"
+        assert out_v.shape == (test_bs, len(VOICE_LABEL2ID)), f"Bad voice shape {out_v.shape}"
+        assert out_b.shape == (test_bs, 64, len(BIO_TAG2ID)), f"Bad bio shape {out_b.shape}"
+    print(f"[{short_name}] Verified INT8 ONNX dynamic batch_size=1 and batch_size=8 cleanly.")
 
     n_agree = 0
     v_agree = 0
@@ -499,19 +535,27 @@ def train_export_and_benchmark(
     }
 """))
 
-    # Cell 6: 4-Model Head-to-Head Runner
+    # Cell 6: Head-to-Head Runner (FAST_TOP2_ONLY toggle)
     cells.append(_code_cell("""
-# Cell 6: Run All 4 WordPiece Candidates Head-to-Head
+# Cell 6: Run WordPiece Candidates Head-to-Head (FAST_TOP2_ONLY = True runs MiniLM-L12 & MiniLM-L6-v2)
 import gc
 
-ARTIFACTS_DIR = Path("/kaggle/working/v2_artifacts")
+FAST_TOP2_ONLY = True  # Set False to include MobileBERT & ELECTRA-Small
+selected_candidates = (
+    [c for c in MODEL_CANDIDATES if c["short_name"] in FAST_TOP2_SHORT_NAMES]
+    if FAST_TOP2_ONLY
+    else MODEL_CANDIDATES
+)
+
+ARTIFACTS_DIR = WORK_ROOT / "v2_artifacts"
 ARTIFACTS_DIR.mkdir(parents=True, exist_ok=True)
 EVAL_OUT_DIR = V2_DIR / "eval"
 EVAL_OUT_DIR.mkdir(parents=True, exist_ok=True)
 
 head_to_head_results: list[dict] = []
+best_preds_by_model: dict[str, list[dict]] = {}
 
-for cand in MODEL_CANDIDATES:
+for cand in selected_candidates:
     res = train_export_and_benchmark(
         candidate=cand,
         train_samples=train_samples,
@@ -519,6 +563,7 @@ for cand in MODEL_CANDIDATES:
         artifacts_root=ARTIFACTS_DIR,
     )
     preds = res.pop("preds")
+    best_preds_by_model[cand["short_name"]] = preds
     pred_path = EVAL_OUT_DIR / f"preds_{cand['short_name']}.jsonl"
     with pred_path.open("w", encoding="utf-8") as f:
         for row in preds:
@@ -531,6 +576,7 @@ for cand in MODEL_CANDIDATES:
 results_payload = {
     "eval_count": len(eval_samples),
     "languages": list(LANGUAGES),
+    "fast_top2_only": FAST_TOP2_ONLY,
     "models": head_to_head_results,
 }
 results_json_path = EVAL_OUT_DIR / "kaggle_head_to_head_results.json"
@@ -582,9 +628,11 @@ results_payload["external_gpt2_baseline"] = external_gpt2_summary
 results_json_path.write_text(json.dumps(results_payload, indent=2), encoding="utf-8")
 """))
 
-    # Cell 8: Auto-Select Winner (<45 MB INT8) + Leaderboard + HF Push
+    # Cell 8: Auto-Select Winner (<45 MB INT8) + Diagnostics + Leaderboard + HF Push
     cells.append(_code_cell("""
-# Cell 8: Auto-Select <45 MB INT8 Winner, Print Leaderboard & Push to HuggingFace
+# Cell 8: Auto-Select <45 MB INT8 Winner, Print Diagnostics & Leaderboard, Push to HuggingFace
+from sklearn.metrics import classification_report, confusion_matrix
+
 eligible = [r for r in head_to_head_results if r["int8_mb"] < MAX_INT8_MODEL_MB]
 if not eligible:
     raise RuntimeError(f"No candidate under {MAX_INT8_MODEL_MB} MB INT8 budget!")
@@ -602,6 +650,22 @@ for r in sorted(head_to_head_results, key=lambda x: x["composite_score"], revers
         f"{m['voice_macro_f1']:.4f} | {m['amount_exact_match']:.4f} | "
         f"{m['merchant_entity_f1']:.4f} | {r['composite_score']:.4f} |"
     )
+
+winner_preds = best_preds_by_model[winner["short_name"]]
+n_true = [s.label for s in eval_samples if s.task_type == "notification"]
+n_pred = [p["label"] for s, p in zip(eval_samples, winner_preds) if s.task_type == "notification"]
+v_true = [s.label for s in eval_samples if s.task_type == "voice"]
+v_pred = [p["label"] for s, p in zip(eval_samples, winner_preds) if s.task_type == "voice"]
+
+print(f"\\n=== WINNER NOTIFICATION DIAGNOSTICS ({winner['display_name']}) ===")
+print(classification_report(n_true, n_pred, labels=NOTIFICATION_LABELS, digits=4, zero_division=0))
+print("Notification Confusion Matrix (rows=true, cols=pred):", NOTIFICATION_LABELS)
+print(confusion_matrix(n_true, n_pred, labels=NOTIFICATION_LABELS))
+
+print(f"\\n=== WINNER VOICE DIAGNOSTICS ({winner['display_name']}) ===")
+print(classification_report(v_true, v_pred, labels=VOICE_LABELS, digits=4, zero_division=0))
+print("Voice Confusion Matrix (rows=true, cols=pred):", VOICE_LABELS)
+print(confusion_matrix(v_true, v_pred, labels=VOICE_LABELS))
 
 winner_dir = Path(winner["model_dir"])
 model_card = f\"\"\"---

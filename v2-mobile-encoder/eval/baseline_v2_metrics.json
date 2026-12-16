@@ -1,28 +1,28 @@
 {
   "total_samples": 1000,
-  "notification_count": 610,
-  "voice_count": 390,
-  "notification_macro_f1": 0.6903,
-  "notification_spam_fpr": 0.1746,
-  "voice_macro_f1": 0.6759,
-  "amount_exact_match": 0.8066,
-  "merchant_entity_f1": 0.52,
+  "notification_count": 597,
+  "voice_count": 403,
+  "notification_macro_f1": 0.7081,
+  "notification_spam_fpr": 0.1518,
+  "voice_macro_f1": 0.6805,
+  "amount_exact_match": 0.8074,
+  "merchant_entity_f1": 0.4969,
   "per_language": {
     "en": {
-      "count": 517,
-      "notification_macro_f1": 0.6572,
+      "count": 541,
+      "notification_macro_f1": 0.6721,
       "notification_spam_fpr": 0.0,
-      "voice_macro_f1": 0.6128,
-      "amount_exact_match": 0.7289,
-      "merchant_entity_f1": 0.5124
+      "voice_macro_f1": 0.6031,
+      "amount_exact_match": 0.7409,
+      "merchant_entity_f1": 0.4744
     },
     "hinglish": {
-      "count": 483,
-      "notification_macro_f1": 0.6963,
-      "notification_spam_fpr": 0.4583,
-      "voice_macro_f1": 0.6094,
-      "amount_exact_match": 0.8851,
-      "merchant_entity_f1": 0.5269
+      "count": 459,
+      "notification_macro_f1": 0.7215,
+      "notification_spam_fpr": 0.4474,
+      "voice_macro_f1": 0.608,
+      "amount_exact_match": 0.8812,
+      "merchant_entity_f1": 0.5182
     }
   }
 }
