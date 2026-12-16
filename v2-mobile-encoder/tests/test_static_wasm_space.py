@@ -245,7 +245,7 @@ def test_js_python_softmax_parity():
     ("task_type", "notif_logits", "voice_logits"),
     [
         ("notification", [0.1, 0.1, 0.1, 8.0], [1.0, 0.0, 0.0, 0.0, 0.0, 0.0]),  # SPAM_PROMO_OTP strips entities
-        ("notification", [1.0, 0.2, 0.1, 0.0], [0.0] * 6),  # needs_confirmation in [0.45, 0.80]
+        ("notification", [1.2, 0.2, 0.1, 0.0], [0.0] * 6),  # needs_confirmation in [0.45, 0.80)
         ("notification", [8.0, 0.0, 0.0, 0.0], [0.0] * 6),  # high confidence EXPENSE
         ("voice", [0.0] * 4, [0.1, 0.1, 5.0, 0.1, 0.1, 0.1]),  # voice LENT
     ],
@@ -286,3 +286,122 @@ def test_js_python_spam_guardrail_and_needs_confirmation_parity(task_type, notif
     assert js_pred["amount"] == py_pred.amount
     assert js_pred["merchant"] == py_pred.merchant
     assert js_pred["bioTags"] == py_pred.bio_tags
+
+
+# ---------------------------------------------------------------------------
+# 3. 3-Tier Confidence Badge, Presets Schema & Auto-Deploy Security Checks
+# ---------------------------------------------------------------------------
+
+DEPLOY_SCRIPT = V2_DIR / "scripts" / "deploy_hf_space.ps1"
+
+
+@pytest.mark.parametrize(
+    ("confidence", "expected_tier", "expected_label", "expected_confirm"),
+    [
+        (0.0, "low", "Low Confidence", True),
+        (0.328, "low", "Low Confidence", True),
+        (0.449, "low", "Low Confidence", True),
+        (0.45, "confirm", "Needs Confirmation", True),
+        (0.62, "confirm", "Needs Confirmation", True),
+        (0.799, "confirm", "Needs Confirmation", True),
+        (0.80, "high", "High Confidence", False),
+        (0.965, "high", "High Confidence", False),
+    ],
+)
+def test_js_get_confidence_tier_boundaries(confidence, expected_tier, expected_label, expected_confirm):
+    tier = _run_node_json(
+        f"const api = require({json.dumps(str(APP_JS))}); "
+        f"console.log(JSON.stringify(api.getConfidenceTier({confidence})));"
+    )
+    assert tier["tier"] == expected_tier
+    assert tier["label"] == expected_label
+    assert tier["needsConfirmation"] is expected_confirm
+    if confidence < 0.45:
+        assert tier["label"] != "High Confidence"
+        assert "badge-low" in tier["className"]
+
+
+def test_js_postprocess_low_confidence_renders_low_badge():
+    tokens = ["asdf", "123"]
+    word_ids = [None, 0, 1, None]
+    bio_logits = [[10.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]] * 4
+    # Near-uniform voice logits (max softmax ~0.24 < 0.45)
+    voice_logits = [0.2, 0.0, 0.0, 0.0, 0.0, -0.2]
+    pred = _run_node_json(
+        f"const api = require({json.dumps(str(APP_JS))}); "
+        f"console.log(JSON.stringify(api.postprocessOutputs({{"
+        f"tokens: {json.dumps(tokens)}, "
+        f"wordIds: {json.dumps(word_ids)}, "
+        f"taskType: 'voice', "
+        f"notifLogits: [0,0,0,0], "
+        f"voiceLogits: {json.dumps(voice_logits)}, "
+        f"bioLogits: {json.dumps(bio_logits)}"
+        f"}})));"
+    )
+    assert pred["confidence"] < 0.45
+    assert pred["confidenceTier"] == "low"
+    assert pred["confidenceLabel"] == "Low Confidence"
+    assert pred["needsConfirmation"] is True
+
+
+def test_style_css_has_low_confidence_badge_styles():
+    css_text = STYLE_CSS.read_text(encoding="utf-8")
+    assert ".badge-low" in css_text
+    assert ".conf-badge.low" in css_text
+    assert "var(--red)" in css_text
+
+
+@pytest.mark.parametrize("preset_idx", list(range(8)))
+def test_static_preset_schema_valid(preset_idx):
+    presets = _run_node_json(
+        f"const api = require({json.dumps(str(APP_JS))}); "
+        f"console.log(JSON.stringify(api.PRESETS));"
+    )
+    assert len(presets) == 8
+    preset = presets[preset_idx]
+    assert preset["mode"] in {"notification", "voice"}
+    assert isinstance(preset["title"], str) and len(preset["title"].strip()) >= 4
+    assert isinstance(preset["text"], str) and len(preset["text"].strip()) >= 10
+    assert preset["text"].strip() != "Jio recharge 299"
+
+
+def test_static_presets_use_realistic_dual_head_inputs():
+    presets = _run_node_json(
+        f"const api = require({json.dumps(str(APP_JS))}); "
+        f"console.log(JSON.stringify(api.PRESETS));"
+    )
+    texts = [p["text"] for p in presets]
+    assert "Jio recharge 299" not in texts
+    assert any("Jio recharge 299 due tomorrow" in t for t in texts)
+    assert any("Paid Rs 299 for Jio recharge" in t for t in texts)
+
+
+def test_deploy_hf_space_script_exists_and_utf8_no_bom():
+    assert DEPLOY_SCRIPT.exists()
+    raw = DEPLOY_SCRIPT.read_bytes()
+    assert not raw.startswith(b"\xef\xbb\xbf")
+    assert len(raw) > 500
+
+
+def test_deploy_hf_space_script_has_zero_hardcoded_tokens():
+    import re
+
+    text = DEPLOY_SCRIPT.read_text(encoding="utf-8")
+    assert not re.search(r"hf_[A-Za-z0-9]{10,}", text)
+    assert "Invoke-GitScrubbed" in text
+
+
+def test_deploy_hf_space_script_uses_ephemeral_header_push():
+    text = DEPLOY_SCRIPT.read_text(encoding="utf-8")
+    assert "http.extraHeader=Authorization: Basic" in text
+    assert 'git clone' not in text or "$token@" not in text
+    assert "https://huggingface.co/spaces/anish595/indic-fin-edge-v2-demo" in text
+
+
+def test_deploy_hf_space_script_cleans_temp_dir_and_verifies_http_200():
+    text = DEPLOY_SCRIPT.read_text(encoding="utf-8")
+    assert "hf_space_deploy" in text
+    assert "finally" in text
+    assert "StatusCode -ne 200" in text
+    assert "getConfidenceTier" in text
+

@@ -33,12 +33,12 @@
     {
       mode: "notification",
       title: "Dual-Head (Notification)",
-      text: "Jio recharge 299",
+      text: "Jio recharge 299 due tomorrow on XX4821",
     },
     {
       mode: "voice",
       title: "Dual-Head (Voice)",
-      text: "Jio recharge 299",
+      text: "Paid Rs 299 for Jio recharge",
     },
     {
       mode: "voice",
@@ -333,6 +333,32 @@
     return { amount, amountText, merchant, account };
   }
 
+  function getConfidenceTier(confidence) {
+    const score = Number(confidence);
+    if (!Number.isFinite(score) || score < 0.45) {
+      return {
+        tier: "low",
+        label: "Low Confidence",
+        className: "conf-badge low badge-low",
+        needsConfirmation: true,
+      };
+    }
+    if (score < 0.80) {
+      return {
+        tier: "confirm",
+        label: "Needs Confirmation",
+        className: "conf-badge confirm",
+        needsConfirmation: true,
+      };
+    }
+    return {
+      tier: "high",
+      label: "High Confidence",
+      className: "conf-badge high",
+      needsConfirmation: false,
+    };
+  }
+
   function postprocessOutputs({
     tokens,
     wordIds,
@@ -350,7 +376,8 @@
     const predIdx = argmax(probs);
     const label = labels[predIdx];
     const confidence = Number(probs[predIdx].toFixed(4));
-    const needsConfirmation = confidence >= 0.45 && confidence <= 0.80;
+    const tierInfo = getConfidenceTier(confidence);
+    const needsConfirmation = tierInfo.needsConfirmation;
 
     const probMap = {};
     for (let i = 0; i < labels.length; i += 1) {
@@ -361,6 +388,8 @@
       return {
         label,
         confidence,
+        confidenceTier: tierInfo.tier,
+        confidenceLabel: tierInfo.label,
         needsConfirmation,
         probabilities: probMap,
         amount: null,
@@ -381,6 +410,8 @@
       return {
         label,
         confidence,
+        confidenceTier: tierInfo.tier,
+        confidenceLabel: tierInfo.label,
         needsConfirmation,
         probabilities: probMap,
         amount: null,
@@ -396,6 +427,8 @@
     return {
       label,
       confidence,
+      confidenceTier: tierInfo.tier,
+      confidenceLabel: tierInfo.label,
       needsConfirmation,
       probabilities: probMap,
       amount: entities.amount,
@@ -653,13 +686,9 @@
     document.getElementById("conf-value").textContent = `${(pred.confidence * 100).toFixed(1)}%`;
 
     const confBadge = document.getElementById("conf-badge");
-    if (pred.needsConfirmation) {
-      confBadge.textContent = "Needs Confirmation";
-      confBadge.className = "conf-badge confirm";
-    } else {
-      confBadge.textContent = "High Confidence";
-      confBadge.className = "conf-badge high";
-    }
+    const tierInfo = getConfidenceTier(pred.confidence);
+    confBadge.textContent = tierInfo.label;
+    confBadge.className = tierInfo.className;
 
     document.getElementById("ent-amount").textContent =
       pred.amount !== null && pred.amount !== undefined ? `₹${pred.amount.toLocaleString("en-IN", { maximumFractionDigits: 2 })}` : "—";
@@ -707,6 +736,7 @@
     repairBioTags,
     decodeSubwordBioToWordTags,
     bioToEntities,
+    getConfidenceTier,
     postprocessOutputs,
   };
 

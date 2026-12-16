@@ -318,6 +318,13 @@ textarea:focus {
   color: var(--amber);
 }
 
+.conf-badge.low,
+.badge-low {
+  background: rgba(239, 68, 68, 0.22);
+  color: var(--red);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+}
+
 .conf-value-box {
   text-align: right;
 }
