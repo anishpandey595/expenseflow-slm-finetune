@@ -1,0 +1,22 @@
+Most personal finance apps still parse your UPI & bank SMS using one of two broken options:
+
+1. Traditional Regex Rules -> brittle on real Indian SMS/Hinglish and leak 15.2% of promotional spam as fake expenses.
+2. Cloud LLMs -> slow (1,727 ms median), expensive (₹3,825 / 1M calls), and force users to send private financial messages to external servers.
+
+So I open-sourced IndicFin-Edge: a 32.3 MB Selective-INT8 ONNX encoder that runs 100% offline on-device (or directly in your browser via WebAssembly).
+
+On our unseen out-of-distribution Indian English + Romanized Hinglish benchmark:
+• Overall Score: 3.59 / 4.00 vs 3.45 (NVIDIA NIM qwen/qwen4-35b-a3b) vs 2.39 (Regex)
+• Speed: 51 ms median (33.9x faster than 35B Cloud LLM) and 56 ms P95 (113.8x faster than 6,406 ms)
+• Accuracy: 96.7% Exact Amount, 81.7% Merchant Name (+10.8 pp over 35B Cloud LLM), and 0.0% Spam Leak
+• Cost & Privacy: ₹0 / 1M calls, zero PyTorch required, 100% local privacy
+
+Swipe through the 3 charts to see the full breakdown.
+
+Want to test it yourself? Open the live HuggingFace Space, wait for the 32 MB model to cache, turn your Wi-Fi OFF, and paste any UPI SMS or Hinglish voice log.
+
+All 3 links (Offline Browser Demo, ONNX Weights, GitHub Repo) are in the first comment below.
+
+Note: Offline IndicFin-Edge & Regex are evaluated on n=1,000 unseen synthetic OOD samples; NVIDIA NIM qwen/qwen4-35b-a3b is evaluated on a stratified n=100 OOD subset (4% JSON fail rate).
+
+#MachineLearning #EdgeAI #ONNX #WebAssembly #FinTech #India #OpenSource #NLP

@@ -86,3 +86,11 @@ Upload these 4 zero-build-step static files directly to [`anish595/indic-fin-edg
 3. `hf_space_static/style.css`
 4. `hf_space_static/app.js` (`onnxruntime-web@1.20.1` single-threaded WASM + Browser Cache API + 1-to-1 JS WordPiece/BIO parity)
 
+## LinkedIn Launch Carousel Pack (`assets/linkedin/`)
+
+Clean 3-slide white-theme editorial launch pack (`src/generate_linkedin_pack.py`) comparing `IndicFin-Edge (32.3 MB Offline)` vs `35B Cloud LLM (NVIDIA NIM)` vs `Traditional Regex Rules`:
+- **3-Page Swipeable Carousel PDF**: [`assets/linkedin/IndicFin_Edge_LinkedIn_Carousel.pdf`](assets/linkedin/IndicFin_Edge_LinkedIn_Carousel.pdf)
+- **Slides**: [`slide1_speed_cost_privacy.png`](assets/linkedin/slide1_speed_cost_privacy.png), [`slide2_accuracy_head_to_head.png`](assets/linkedin/slide2_accuracy_head_to_head.png), [`slide3_english_hinglish_india.png`](assets/linkedin/slide3_english_hinglish_india.png)
+- **Copy & Launch Helper**: [`assets/linkedin/linkedin_post.txt`](assets/linkedin/linkedin_post.txt), [`assets/linkedin/first_comment.txt`](assets/linkedin/first_comment.txt), and `scripts/open_linkedin_launch.ps1`
+
+

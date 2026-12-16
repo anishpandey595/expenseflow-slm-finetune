@@ -1,0 +1,5 @@
+Try IndicFin-Edge live (works with Wi-Fi OFF after first load):
+
+1. Offline Browser Demo (WebAssembly): https://huggingface.co/spaces/anish595/indic-fin-edge-v2-demo
+2. Open-Source INT8 ONNX Weights: https://huggingface.co/anish595/indic-fin-edge-v2-onnx
+3. GitHub Code, Benchmarks & Python SDK: https://github.com/anishpandey595/expenseflow-slm-finetune/tree/main/v2-mobile-encoder
