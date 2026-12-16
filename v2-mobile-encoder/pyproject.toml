@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "indic-fin-edge"
+version = "2.1.0"
+description = "Sub-35 MB INT8 ONNX Dual-Head + BIO NER financial parser for Indian English & Romanized Hinglish"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [
+  { name = "Anish Kumar Pandey" }
+]
+dependencies = [
+  "pydantic>=2.6.0",
+  "onnxruntime>=1.18.0",
+  "tokenizers>=0.19.0",
+  "numpy>=1.26.0",
+  "huggingface_hub>=0.24.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/anishpandey595/expenseflow-slm-finetune"
+Model = "https://huggingface.co/anish595/indic-fin-edge-v2-onnx"
+
+[project.scripts]
+indic-fin-edge = "src.indic_fin_edge:main"
+
+[tool.setuptools.packages.find]
+include = ["src*"]
