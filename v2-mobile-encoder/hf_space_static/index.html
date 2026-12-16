@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IndicFin-Edge v2.2 — 32 MB Offline Financial Parser (WASM)</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="container">
+    <header class="hero">
+      <div class="hero-top">
+        <span class="badge badge-accent">100% Client-Side WASM</span>
+        <span id="offline-badge" class="badge badge-loading">Initializing Model Cache...</span>
+      </div>
+      <h1>IndicFin-Edge v2.2 <span class="muted">(`32.27 MB` Selective-INT8 ONNX)</span></h1>
+      <p class="subtitle">
+        Zero-backend Dual-Head + BIO NER financial parser for <strong>Indian English &amp; Romanized Hinglish</strong>
+        bank SMS, UPI pushes, spam traps, and voice expense logs. Runs directly in your browser via
+        <code>onnxruntime-web</code>.
+      </p>
+      <div class="progress-card" id="progress-card">
+        <div class="progress-header">
+          <span id="progress-label">Preparing to load <code>model_int8.onnx</code> from HuggingFace Hub...</span>
+          <span id="progress-mb" class="mono">0.0 / 32.3 MB</span>
+        </div>
+        <div class="progress-track">
+          <div id="progress-bar" class="progress-fill" style="width: 0%"></div>
+        </div>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <section class="panel input-panel">
+        <div class="mode-row">
+          <span class="field-label">Dual-Head Mode</span>
+          <div class="mode-toggle" role="group" aria-label="Dual-Head Mode">
+            <button type="button" class="mode-btn active" data-mode="notification" id="btn-mode-notif">
+              Notification (SMS / UPI)
+            </button>
+            <button type="button" class="mode-btn" data-mode="voice" id="btn-mode-voice">
+              Voice (Expense / Ledger)
+            </button>
+          </div>
+        </div>
+
+        <label for="input-text" class="field-label">Input Text</label>
+        <textarea
+          id="input-text"
+          rows="3"
+          placeholder="Paste an Indian bank SMS, Zepto/UPI push, or Hinglish voice expense log..."
+        ></textarea>
+
+        <div class="actions-row">
+          <button type="button" id="run-btn" class="primary-btn" disabled>Loading WASM Runtime...</button>
+          <span id="latency-pill" class="latency-pill mono">— ms (WASM)</span>
+        </div>
+
+        <div class="presets-section">
+          <div class="field-label">8 Verified OOD &amp; Dual-Head Presets (1-Click)</div>
+          <div class="presets-grid" id="presets-grid"></div>
+        </div>
+      </section>
+
+      <section class="panel output-panel">
+        <div class="result-header">
+          <div>
+            <span class="field-label">Predicted Intent</span>
+            <div class="intent-row">
+              <span id="intent-pill" class="intent-pill">—</span>
+              <span id="conf-badge" class="conf-badge">Ready</span>
+            </div>
+          </div>
+          <div class="conf-value-box">
+            <span class="field-label">Confidence</span>
+            <span id="conf-value" class="mono conf-number">—</span>
+          </div>
+        </div>
+
+        <div class="entities-grid">
+          <div class="entity-card entity-amt">
+            <span class="entity-title">AMOUNT</span>
+            <span id="ent-amount" class="entity-val mono">—</span>
+          </div>
+          <div class="entity-card entity-merch">
+            <span class="entity-title">MERCHANT / PARTY</span>
+            <span id="ent-merchant" class="entity-val">—</span>
+          </div>
+          <div class="entity-card entity-acc">
+            <span class="entity-title">ACCOUNT / RAIL</span>
+            <span id="ent-account" class="entity-val mono">—</span>
+          </div>
+        </div>
+
+        <div class="sub-block">
+          <div class="field-label">Token-Level BIO Tag Strip</div>
+          <div id="bio-strip" class="bio-strip"><span class="muted">Run inference to inspect BIO spans.</span></div>
+        </div>
+
+        <div class="sub-block">
+          <div class="field-label">Head Class Probabilities</div>
+          <div id="prob-bars" class="prob-bars"></div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="scorecard-footer">
+      <div class="scorecard-title">
+        Verified v2.2 Frozen OOD Scorecard (<code>eval_hard.jsonl</code>, <code>n=1,000</code>)
+      </div>
+      <div class="scorecard-grid">
+        <div class="kpi"><span class="kpi-val">32.27 MB</span><span class="kpi-lbl">Selective INT8</span></div>
+        <div class="kpi"><span class="kpi-val">0.00%</span><span class="kpi-lbl">Spam FPR</span></div>
+        <div class="kpi"><span class="kpi-val">0.9169</span><span class="kpi-lbl">Voice F1</span></div>
+        <div class="kpi"><span class="kpi-val">0.9673</span><span class="kpi-lbl">Amount EM</span></div>
+        <div class="kpi"><span class="kpi-val">3.5910</span><span class="kpi-lbl">Composite (vs 3.4549 35B Cloud LLM)</span></div>
+      </div>
+      <div class="footer-links">
+        Model: <a href="https://huggingface.co/anish595/indic-fin-edge-v2-onnx" target="_blank" rel="noopener">anish595/indic-fin-edge-v2-onnx</a>
+        · Code: <a href="https://github.com/anishpandey595/expenseflow-slm-finetune" target="_blank" rel="noopener">expenseflow-slm-finetune</a>
+      </div>
+    </footer>
+  </div>
+</body>
+</html>

@@ -3,8 +3,9 @@
 A **32.27 MB Selective-INT8 ONNX** Dual-Head + BIO NER encoder for **Indian English (`en`)** and **Romanized Hinglish (`hinglish`)** bank SMS, UPI pushes (GPay, PhonePe, Paytm), Quick-Commerce alerts (Zepto, Blinkit, Swiggy, Zomato), spam/loan traps, and single-clause voice logs — **zero PyTorch required at inference, $0 API cost, 100% on-device privacy**.
 
 - **HuggingFace Model**: [`anish595/indic-fin-edge-v2-onnx`](https://huggingface.co/anish595/indic-fin-edge-v2-onnx) (`32.27 MB` `model_int8.onnx`, opset 17 Selective `QUInt8` with FP32 linear heads)
+- **Free Static WebAssembly Space**: [![HF Static Space](https://img.shields.io/badge/HF%20Static%20Space-WASM%20Offline%20Demo-38BDF8?style=flat-square)](https://huggingface.co/spaces/anish595/indic-fin-edge-v2-demo) (`hf_space_static/` — 100% client-side `onnxruntime-web`, $0 server cost)
 - **Zero-PyTorch Inference SDK**: `src/indic_fin_edge.py` (`onnxruntime` + Rust `tokenizers` + `numpy` + `pydantic`)
-- **Free CPU Gradio Demo**: `hf_space/app.py` (ready to deploy to HuggingFace Spaces)
+- **Gradio CPU Demo (Optional)**: `hf_space/app.py`
 
 ## 32 MB Offline MiniLM-L12 vs Cloud LLMs vs Layer-0/1 Regex (`eval_hard.jsonl`)
 
@@ -76,3 +77,12 @@ python -m src.indic_fin_edge --mode voice --text "kal raat coffee pe 180 uda diy
 python -m src.benchmark_llms --provider all --limit 100
 python -m src.compare_benchmarks
 ```
+
+## Free Static WebAssembly Space Deployment (`hf_space_static/`)
+
+Upload these 4 zero-build-step static files directly to [`anish595/indic-fin-edge-v2-demo`](https://huggingface.co/spaces/anish595/indic-fin-edge-v2-demo) (HuggingFace Static Space SDK — free forever, zero backend):
+1. `hf_space_static/README.md` (`sdk: static` YAML frontmatter)
+2. `hf_space_static/index.html`
+3. `hf_space_static/style.css`
+4. `hf_space_static/app.js` (`onnxruntime-web@1.20.1` single-threaded WASM + Browser Cache API + 1-to-1 JS WordPiece/BIO parity)
+
