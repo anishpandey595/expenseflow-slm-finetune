@@ -7,6 +7,8 @@ normalized text overlap and 0 real PII.
 
 from __future__ import annotations
 
+import argparse
+import hashlib
 import json
 import random
 from collections import Counter
@@ -20,6 +22,7 @@ TRAIN_COUNT = 25_000
 EVAL_COUNT = 1_000
 TRAIN_SEED = 202601
 EVAL_SEED = 202602
+FROZEN_EVAL_SHA256 = "0cb557dbeb86d3847dbdf1db6370c9953f742cbf8e95c1e935004d28b9c83123"
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT_DIR / "data"
@@ -62,6 +65,42 @@ _TRAIN_MERCHANTS = [
     "Decathlon",
     "Croma",
 ]
+
+# Entity-agnostic synthetic train-only merchants (1-word, 2-word, 3-word, alphanumeric)
+# Strictly disjoint from _EVAL_MERCHANTS so BIO head learns syntactic boundaries.
+_SYNTHETIC_TRAIN_MERCHANTS = [
+    "KiranMart",
+    "FreshBasket",
+    "ChaiSutta",
+    "MedPlus24",
+    "QuickBite",
+    "MetroKart",
+    "BakeHouse",
+    "BookStore",
+    "FuelStation",
+    "LaundryHub",
+    "Sai Krupa",
+    "Om Electronics",
+    "Balaji Traders",
+    "Royal Bakery",
+    "Green Leaf",
+    "Star Mobile",
+    "City Optics",
+    "Metro Fresh",
+    "Desi Tadka",
+    "Smart Mart",
+    "Shree Ram Stores",
+    "New Delhi Sweets",
+    "Patel General Store",
+    "Maa Durga Dairy",
+    "Apex Auto Care",
+    "Cafe 24x7",
+    "Store99",
+    "Mart 360",
+    "Studio 11",
+    "Bazaar 24",
+]
+_ALL_TRAIN_MERCHANTS = _TRAIN_MERCHANTS + _SYNTHETIC_TRAIN_MERCHANTS
 
 _EVAL_MERCHANTS = [
     "Swiggy Instamart",
@@ -236,7 +275,7 @@ def _generate_train_notification(
 ) -> EdgeTrainingSample:
     bank = rng.choice(_TRAIN_BANKS)
     acc = rng.choice(_TRAIN_ACCOUNTS)
-    merch = rng.choice(_TRAIN_MERCHANTS)
+    merch = rng.choice(_ALL_TRAIN_MERCHANTS)
     person = rng.choice(_TRAIN_PERSONS)
     date = rng.choice(_DATES)
     ref = _random_ref(rng)
@@ -267,6 +306,14 @@ def _generate_train_notification(
                 ("train_notif_exp_en_deducted_acct", "bank_sms", f"{bank} Acct {acc} deducted {curr} {amt_str} towards {merch} on {date}", merch, acc, False, None),
                 ("train_notif_exp_en_typo_pd", "bank_sms", f"{bank} {acc}: pd {amt_str} to {merch} ref {ref}", merch, acc, True, None),
                 ("train_notif_exp_en_autopay_success", "bank_sms", f"Autopay successful: Rs {amt_str} debited for {merch} on {bank} {acc}", merch, acc, False, None),
+                ("train_notif_exp_en_short_dr", "bank_sms", f"{bank} {acc} dr. {amt_str} @ {merch} txn {ref}", merch, acc, True, None),
+                ("train_notif_exp_en_short_trfd", "bank_sms", f"trfd {amt_str} frm {acc} to {merch} on {date}", merch, acc, True, None),
+                ("train_notif_exp_en_lower_spent", "bank_sms", f"spent rs {amt_str} on {merch} via {bank} {acc}", merch, acc, True, None),
+                ("train_notif_exp_en_lower_paid", "upi_push", f"paid {amt_str} to {merch} using {app} {acc}", merch, acc, True, None),
+                ("train_notif_exp_en_abbrev_amt", "bank_sms", f"{bank} acct {acc} debited inr {amt_str} {merch} {date}", merch, acc, True, None),
+                ("train_notif_exp_en_upi_short", "upi_push", f"upi txn {amt_str} debited for {merch} ({acc})", merch, acc, True, None),
+                ("train_notif_exp_en_card_swiped", "bank_sms", f"Card {acc} swiped for {amt_str} at {merch} ({bank})", merch, acc, False, None),
+                ("train_notif_exp_en_pos_txn", "bank_sms", f"POS purchase Rs {amt_str} at {merch} on {bank} {acc}", merch, acc, False, None),
             ]
             fam, ch, text, m_ent, a_ent, is_adv, t_type = rng.choice(specs)
             a_str = f"{amt_val:.2f}" if fam == "train_notif_sbi_currencyless" else amt_str
@@ -288,6 +335,8 @@ def _generate_train_notification(
             ("train_notif_exp_hi_mangwaya", "commerce_push", f"{merch} se ₹{amt_str} ka order confirm hua, payment done", merch, None, False),
             ("train_notif_exp_hi_diye", "upi_push", f"Aapne {merch} ko ₹{amt_str} diye {bank} {acc} se", merch, acc, False),
             ("train_notif_exp_hi_liya", "commerce_push", f"{merch} se Rs {amt_str} ka saman liya, UPI paid from {acc}", merch, acc, False),
+            ("train_notif_exp_hi_short", "bank_sms", f"{bank} {acc} se {amt_str} kata {merch} par", merch, acc, True),
+            ("train_notif_exp_hi_upi_done", "upi_push", f"UPI txn {amt_str} paid to {merch} ({acc})", merch, acc, True),
         ]
         fam, ch, text, m_ent, a_ent, is_adv = rng.choice(specs)
         return _build_sample(
@@ -415,7 +464,7 @@ def _generate_train_notification(
 def _generate_train_voice(
     rng: random.Random, sample_id: str, label: str, language: str
 ) -> EdgeTrainingSample:
-    merch = rng.choice(_TRAIN_MERCHANTS)
+    merch = rng.choice(_ALL_TRAIN_MERCHANTS)
     person = rng.choice(_TRAIN_PERSONS)
     amt_val = _random_amount(rng, 20, 6000)
     amt_str = _format_amount(amt_val, rng.choice(["int", "comma"]))
@@ -481,6 +530,13 @@ def _generate_train_voice(
                 ("train_voice_lent_en_loan", f"Gave a loan of {amt_str} to {person}"),
                 ("train_voice_lent_en_friend", f"Paid {amt_str} for {person} who will pay back"),
                 ("train_voice_lent_en_fronted", f"Fronted {amt_str} cash to {person}"),
+                ("train_voice_lent_en_spotted", f"Spotted {person} {amt_str} for lunch"),
+                ("train_voice_lent_en_behalf", f"Paid {amt_str} on behalf of {person}"),
+                ("train_voice_lent_en_owes_me", f"{person} owes me {amt_str} from yesterday"),
+                ("train_voice_lent_en_covered", f"Covered {person} for {amt_str} until Friday"),
+                ("train_voice_lent_en_udhar", f"Gave {person} {amt_str} udhar till payday"),
+                ("train_voice_lent_en_collect", f"Fronted {amt_str} for {person}, will collect later"),
+                ("train_voice_lent_en_advance", f"Advanced {amt_str} cash to {person}"),
             ]
         else:
             specs = [
@@ -488,6 +544,7 @@ def _generate_train_voice(
                 ("train_voice_lent_hi_baad_me", f"{person} ko {amt_str} diya baad me dega"),
                 ("train_voice_lent_hi_lend_kiya", f"{person} ko {amt_str} lend kiya hai"),
                 ("train_voice_lent_hi_udhar_bheja", f"Dost {person} ko {amt_str} udhar bheja"),
+                ("train_voice_lent_hi_wapas_dega", f"{person} ko {amt_str} diye hain baad me wapas dega"),
             ]
         fam, text = rng.choice(specs)
         return _build_sample(
@@ -503,6 +560,13 @@ def _generate_train_voice(
                 ("train_voice_borr_en_took", f"Took {amt_str} loan from {person}"),
                 ("train_voice_borr_en_owe", f"Owe {person} {amt_str} for yesterday"),
                 ("train_voice_borr_en_advance", f"Got {amt_str} advance from {person} to repay later"),
+                ("train_voice_borr_en_repay", f"Got {amt_str} cash from {person} to repay next week"),
+                ("train_voice_borr_en_cab", f"Borrowed {amt_str} from {person} for auto fare"),
+                ("train_voice_borr_en_short", f"Took {amt_str} from {person} as short loan"),
+                ("train_voice_borr_en_owe_back", f"I owe {person} {amt_str} back"),
+                ("train_voice_borr_en_picked", f"Picked up {amt_str} from {person}, need to return"),
+                ("train_voice_borr_en_credit", f"Took {amt_str} credit from {person} today"),
+                ("train_voice_borr_en_udhar", f"Took {amt_str} udhar from {person} for groceries"),
             ]
         else:
             specs = [
@@ -510,6 +574,7 @@ def _generate_train_voice(
                 ("train_voice_borr_hi_kal_dunga", f"{person} se {amt_str} liye hain kal dunga"),
                 ("train_voice_borr_hi_borrow", f"{person} se {amt_str} borrow kiya aaj"),
                 ("train_voice_borr_hi_mangwaya", f"Emergency me {person} se {amt_str} udhar mangwaya"),
+                ("train_voice_borr_hi_udhar_liya", f"{person} se {amt_str} udhar liya kal wapas dunga"),
             ]
         fam, text = rng.choice(specs)
         return _build_sample(
@@ -525,6 +590,12 @@ def _generate_train_voice(
                 ("train_voice_split_en_share", f"{person} paid back {amt_str} share for cab"),
                 ("train_voice_split_en_settled", f"Split settled: {person} gave {amt_str}"),
                 ("train_voice_split_en_refunded", f"{person} refunded {amt_str} for movie tickets"),
+                ("train_voice_split_en_half", f"{person} refunded my half of {amt_str}"),
+                ("train_voice_split_en_ret_money", f"{person} returned split money of {amt_str}"),
+                ("train_voice_split_en_tab", f"{person} cleared {amt_str} for our dinner tab"),
+                ("train_voice_split_en_reimbursed", f"{person} reimbursed {amt_str} for group cab"),
+                ("train_voice_split_en_pizza", f"{person} sent {amt_str} for their pizza share"),
+                ("train_voice_split_en_trip", f"Got {amt_str} back from {person} for trip split"),
             ]
         else:
             specs = [
@@ -547,6 +618,13 @@ def _generate_train_voice(
             ("train_voice_sav_en_rd", f"Deposited {amt_str} in RD account", "RD"),
             ("train_voice_sav_en_fd", f"Locked {amt_str} into fixed deposit FD", "FD"),
             ("train_voice_sav_en_piggy", f"Saved {amt_str} in my savings goal", "savings"),
+            ("train_voice_sav_en_emerg", f"Moved {amt_str} to my emergency fund", "emergency fund"),
+            ("train_voice_sav_en_aside", f"Put aside {amt_str} in my savings pot", "savings pot"),
+            ("train_voice_sav_en_parked", f"Parked {amt_str} into savings account", "savings account"),
+            ("train_voice_sav_en_stashed", f"Stashed {amt_str} for my Goa trip fund", "trip fund"),
+            ("train_voice_sav_en_ppf", f"Invested {amt_str} in PPF savings", "PPF"),
+            ("train_voice_sav_en_mf", f"Added {amt_str} to mutual fund SIP", "mutual fund"),
+            ("train_voice_sav_en_gold", f"Set aside {amt_str} for digital gold savings", "digital gold"),
         ]
     else:
         specs = [
@@ -554,6 +632,8 @@ def _generate_train_voice(
             ("train_voice_sav_hi_fd", f"FD me {amt_str} jama kiye bachat ke liye", "FD"),
             ("train_voice_sav_hi_bachat", f"Aaj {amt_str} bachat me side rakhe", "bachat"),
             ("train_voice_sav_hi_rd", f"RD me {amt_str} bheje monthly savings ke", "RD"),
+            ("train_voice_sav_hi_emerg", f"Emergency fund me {amt_str} daal diye", "Emergency fund"),
+            ("train_voice_sav_hi_ppf", f"PPF savings me {amt_str} jama kiye", "PPF"),
         ]
     fam, text, m_ent = rng.choice(specs)
     return _build_sample(
@@ -1028,7 +1108,7 @@ def _generate_split(
         attempts += 1
         idx = len(samples) + 1
         sample_id = f"{prefix}_{idx:05d}"
-        is_notif = rng.random() < 0.65
+        is_notif = rng.random() < (0.65 if is_eval else 0.50)
         lang = _sample_language(rng)
 
         if is_eval:
@@ -1069,8 +1149,63 @@ def _write_jsonl(path: Path, samples: list[EdgeTrainingSample]) -> None:
             f.write(s.model_dump_json() + "\n")
 
 
-def generate_all(output_dir: Path = DATA_DIR) -> dict[str, Any]:
-    """Generate eval_hard.jsonl, train.jsonl, and adversarial_contrib_template.jsonl."""
+def file_sha256(path: Path) -> str:
+    """Compute lowercase SHA-256 hex digest of a file."""
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def generate_train_only(output_dir: Path = DATA_DIR) -> dict[str, Any]:
+    """Regenerate ONLY ``train.jsonl`` against the frozen ``eval_hard.jsonl``."""
+    eval_path = output_dir / "eval_hard.jsonl"
+    if not eval_path.exists():
+        raise FileNotFoundError(f"Frozen eval file not found at {eval_path}")
+
+    before_sha = file_sha256(eval_path)
+    eval_samples = [
+        EdgeTrainingSample.model_validate_json(line)
+        for line in eval_path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    eval_norms = {normalize_text(s.text) for s in eval_samples}
+    eval_families = {s.template_family for s in eval_samples if s.template_family}
+
+    train_samples, train_norms = _generate_split(
+        TRAIN_COUNT, TRAIN_SEED, "train", is_eval=False, forbidden_norm_texts=eval_norms
+    )
+
+    overlap = eval_norms & train_norms
+    if overlap:
+        raise AssertionError(f"Train/Eval text leakage detected: {len(overlap)} rows")
+
+    train_families = {s.template_family for s in train_samples if s.template_family}
+    fam_overlap = train_families & eval_families
+    if fam_overlap:
+        raise AssertionError(f"Train/Eval template_family leakage: {fam_overlap}")
+
+    _write_jsonl(output_dir / "train.jsonl", train_samples)
+    after_sha = file_sha256(eval_path)
+    assert before_sha == after_sha, "Frozen eval_hard.jsonl SHA-256 changed!"
+
+    return {
+        "mode": "train_only",
+        "eval_hard_sha256": after_sha,
+        "train_count": len(train_samples),
+        "eval_count": len(eval_samples),
+        "text_overlap_count": len(overlap),
+        "template_family_overlap_count": len(fam_overlap),
+        "train_template_families": len(train_families),
+        "eval_template_families": len(eval_families),
+        "train_tasks": dict(Counter(s.task_type for s in train_samples)),
+        "train_languages": dict(Counter(s.language for s in train_samples)),
+    }
+
+
+def generate_all(output_dir: Path = DATA_DIR, force_eval: bool = False) -> dict[str, Any]:
+    """Generate datasets. Protects existing ``eval_hard.jsonl`` unless ``force_eval=True``."""
+    eval_path = output_dir / "eval_hard.jsonl"
+    if eval_path.exists() and not force_eval:
+        return generate_train_only(output_dir)
+
     eval_samples, eval_norms = _generate_split(
         EVAL_COUNT, EVAL_SEED, "eval", is_eval=True, forbidden_norm_texts=set()
     )
@@ -1088,11 +1223,13 @@ def generate_all(output_dir: Path = DATA_DIR) -> dict[str, Any]:
     if fam_overlap:
         raise AssertionError(f"Train/Eval template_family leakage: {fam_overlap}")
 
-    _write_jsonl(output_dir / "eval_hard.jsonl", eval_samples)
+    _write_jsonl(eval_path, eval_samples)
     _write_jsonl(output_dir / "train.jsonl", train_samples)
     _write_jsonl(output_dir / "adversarial_contrib_template.jsonl", eval_samples[:10])
 
     return {
+        "mode": "full",
+        "eval_hard_sha256": file_sha256(eval_path),
         "train_count": len(train_samples),
         "eval_count": len(eval_samples),
         "text_overlap_count": len(overlap),
@@ -1107,5 +1244,17 @@ def generate_all(output_dir: Path = DATA_DIR) -> dict[str, Any]:
 
 
 if __name__ == "__main__":
-    summary = generate_all()
+    parser = argparse.ArgumentParser(description="Generate v2-mobile-encoder datasets.")
+    parser.add_argument(
+        "--train-only",
+        action="store_true",
+        help="Regenerate ONLY train.jsonl against frozen eval_hard.jsonl.",
+    )
+    parser.add_argument(
+        "--force-eval",
+        action="store_true",
+        help="Allow overwriting eval_hard.jsonl (disabled by default).",
+    )
+    args = parser.parse_args()
+    summary = generate_train_only() if args.train_only else generate_all(force_eval=args.force_eval)
     print(json.dumps(summary, indent=2, ensure_ascii=False))

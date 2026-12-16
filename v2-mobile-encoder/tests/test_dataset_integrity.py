@@ -142,12 +142,12 @@ def test_train_and_eval_cover_all_languages(train_samples, eval_samples, lang):
 
 
 def test_task_and_language_ratios_within_target_bounds(train_samples, eval_samples):
-    for split in (train_samples, eval_samples):
+    for split, low_n, high_n in ((train_samples, 0.45, 0.55), (eval_samples, 0.58, 0.72)):
         n = len(split)
         notif_ratio = sum(1 for s in split if s.task_type == "notification") / n
         en_ratio = sum(1 for s in split if s.language == "en") / n
         hinglish_ratio = sum(1 for s in split if s.language == "hinglish") / n
-        assert 0.58 <= notif_ratio <= 0.72
+        assert low_n <= notif_ratio <= high_n
         assert 0.48 <= en_ratio <= 0.62
         assert 0.38 <= hinglish_ratio <= 0.52
         assert all(s.language in {"en", "hinglish"} for s in split)

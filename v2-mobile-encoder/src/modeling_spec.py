@@ -17,6 +17,9 @@ EXTERNAL_GPT2_BASELINE_ID: str = "rawsun00001/banking-sms-json-parser-v8"
 DEFAULT_DROPOUT: float = 0.2
 DEFAULT_LABEL_SMOOTHING: float = 0.05
 DEFAULT_POOLING: str = "mean"
+NOTIF_LOSS_WEIGHT: float = 1.0
+VOICE_LOSS_WEIGHT: float = 1.4
+BIO_LOSS_WEIGHT: float = 1.5
 FAST_TOP2_SHORT_NAMES: tuple[str, ...] = ("minilm-l12", "minilm-l6")
 
 NOTIF_LABEL2ID: dict[str, int] = {lbl: idx for idx, lbl in enumerate(NOTIFICATION_LABELS)}
@@ -213,3 +216,50 @@ def export_label_map() -> dict[str, Any]:
         "bio_tag2id": dict(BIO_TAG2ID),
         "id2bio_tag": {str(k): v for k, v in ID2BIO_TAG.items()},
     }
+
+
+def identify_head_node_names_from_io(
+    nodes: Sequence[dict[str, Any]],
+    target_outputs: Sequence[str] = ("notif_logits", "voice_logits", "bio_logits"),
+    max_hops: int = 4,
+) -> list[str]:
+    """Trace backwards from ONNX graph outputs to find ``MatMul``/``Gemm`` head nodes.
+
+    Pure-Python helper (zero ``onnx`` dependency) so selective INT8 quantization
+    exclusion logic is unit-testable offline. Each item in ``nodes`` should have
+    ``name``, ``op_type``, ``inputs``, and ``outputs`` keys.
+    """
+    producer_by_tensor: dict[str, dict[str, Any]] = {}
+    for node in nodes:
+        for out_name in node.get("outputs", ()):
+            if out_name:
+                producer_by_tensor[out_name] = node
+
+    excluded: list[str] = []
+    seen_excluded: set[str] = set()
+    frontier: list[tuple[str, int]] = [(out, 0) for out in target_outputs]
+    visited_tensors: set[str] = set()
+
+    while frontier:
+        tensor_name, depth = frontier.pop(0)
+        if tensor_name in visited_tensors or depth > max_hops:
+            continue
+        visited_tensors.add(tensor_name)
+        node = producer_by_tensor.get(tensor_name)
+        if node is None:
+            continue
+
+        op_type = str(node.get("op_type", ""))
+        node_name = str(node.get("name", ""))
+        if op_type in {"MatMul", "Gemm"}:
+            if node_name and node_name not in seen_excluded:
+                seen_excluded.add(node_name)
+                excluded.append(node_name)
+            # Stop tracing past the head linear layer so backbone stays INT8
+            continue
+
+        for inp in node.get("inputs", ()):
+            if inp and inp not in visited_tensors:
+                frontier.append((inp, depth + 1))
+
+    return excluded

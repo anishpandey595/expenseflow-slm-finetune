@@ -17,6 +17,7 @@ from src.modeling_spec import MODEL_CANDIDATES, compute_composite_score  # noqa:
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_BASELINE_PATH = ROOT_DIR / "eval" / "baseline_v2_metrics.json"
 DEFAULT_KAGGLE_PATH = ROOT_DIR / "eval" / "kaggle_head_to_head_results.json"
+DEFAULT_LLM_PATH = ROOT_DIR / "eval" / "llm_boss_benchmark.json"
 DEFAULT_CHART_PATH = ROOT_DIR / "assets" / "v2_head_to_head_benchmark.png"
 
 
@@ -62,6 +63,7 @@ def build_mock_kaggle_results() -> dict[str, Any]:
 def _collect_rows(
     baseline: dict[str, Any],
     kaggle_results: dict[str, Any],
+    llm_results: Optional[dict[str, Any]] = None,
 ) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = [
         {
@@ -93,21 +95,47 @@ def _collect_rows(
                 ),
             }
         )
+    if llm_results:
+        for entry in llm_results.get("models", []):
+            if entry.get("is_dry_run"):
+                continue
+            m = entry["metrics"]
+            rows.append(
+                {
+                    "name": entry.get("display_name", entry.get("model", "Cloud LLM")),
+                    "int8_mb": -1.0,
+                    "p50_ms": float(entry.get("p50_ms", 0.0)),
+                    "notification_macro_f1": float(m["notification_macro_f1"]),
+                    "notification_spam_fpr": float(m["notification_spam_fpr"]),
+                    "voice_macro_f1": float(m["voice_macro_f1"]),
+                    "amount_exact_match": float(m["amount_exact_match"]),
+                    "merchant_entity_f1": float(m["merchant_entity_f1"]),
+                    "composite_score": float(
+                        entry.get("composite_score", compute_composite_score(m))
+                    ),
+                }
+            )
     return rows
 
 
 def format_markdown_leaderboard(
     baseline: dict[str, Any],
     kaggle_results: dict[str, Any],
+    llm_results: Optional[dict[str, Any]] = None,
 ) -> str:
-    """Format a crisp Markdown comparison table from baseline + Kaggle results."""
-    rows = _collect_rows(baseline, kaggle_results)
+    """Format a crisp Markdown comparison table from baseline + Kaggle (+ optional LLM) results."""
+    rows = _collect_rows(baseline, kaggle_results, llm_results=llm_results)
     lines = [
         "| Model | INT8 MB | P50 ms | Notif F1 | Spam FPR | Voice F1 | Amt EM | Merch F1 | Composite |",
         "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     for r in rows:
-        size_str = "Rules" if r["int8_mb"] == 0.0 else f"{r['int8_mb']:.1f}"
+        if r["int8_mb"] < 0:
+            size_str = "Cloud API"
+        elif r["int8_mb"] == 0.0:
+            size_str = "Rules"
+        else:
+            size_str = f"{r['int8_mb']:.1f}"
         lines.append(
             f"| {r['name']} | {size_str} | {r['p50_ms']:.1f} | "
             f"{r['notification_macro_f1']:.4f} | {r['notification_spam_fpr']:.4f} | "
@@ -122,9 +150,10 @@ def render_benchmark_chart(
     kaggle_results: dict[str, Any],
     out_path: Path = DEFAULT_CHART_PATH,
     is_mock: bool = False,
+    llm_results: Optional[dict[str, Any]] = None,
 ) -> Path:
     """Render a dark-theme head-to-head benchmark PNG to ``out_path``."""
-    rows = _collect_rows(baseline, kaggle_results)
+    rows = _collect_rows(baseline, kaggle_results, llm_results=llm_results)
     names = [r["name"] for r in rows]
     notif_f1 = [r["notification_macro_f1"] for r in rows]
     voice_f1 = [r["voice_macro_f1"] for r in rows]
@@ -155,7 +184,12 @@ def render_benchmark_chart(
     colors = ["#EF4444" if v > 0.10 else "#10B981" for v in spam_fpr]
     bars = ax2.bar(x, spam_fpr, width=0.5, color=colors)
     for bar, r in zip(bars, rows):
-        size_lbl = "Rules" if r["int8_mb"] == 0.0 else f"{r['int8_mb']:.1f}MB"
+        if r["int8_mb"] < 0:
+            size_lbl = "Cloud"
+        elif r["int8_mb"] == 0.0:
+            size_lbl = "Rules"
+        else:
+            size_lbl = f"{r['int8_mb']:.1f}MB"
         ax2.text(
             bar.get_x() + bar.get_width() / 2,
             bar.get_height() + 0.008,
@@ -191,9 +225,11 @@ def run_comparison(
     chart_path: Path = DEFAULT_CHART_PATH,
     mock_smoke: bool = False,
     out_md_path: Optional[Path] = None,
+    llm_path: Path = DEFAULT_LLM_PATH,
 ) -> tuple[str, Path]:
     """Load baseline + Kaggle results (or mock smoke data) and emit Markdown + PNG."""
     baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
+    llm_results: Optional[dict[str, Any]] = None
     if mock_smoke:
         kaggle_results = build_mock_kaggle_results()
     else:
@@ -202,14 +238,16 @@ def run_comparison(
                 f"Kaggle results not found at {kaggle_path}. Run with --mock-smoke for CI."
             )
         kaggle_results = json.loads(kaggle_path.read_text(encoding="utf-8"))
+        if llm_path.exists():
+            llm_results = json.loads(llm_path.read_text(encoding="utf-8"))
 
-    markdown = format_markdown_leaderboard(baseline, kaggle_results)
+    markdown = format_markdown_leaderboard(baseline, kaggle_results, llm_results=llm_results)
     if out_md_path is not None:
         out_md_path.parent.mkdir(parents=True, exist_ok=True)
         out_md_path.write_text(markdown + "\n", encoding="utf-8")
 
     saved_chart = render_benchmark_chart(
-        baseline, kaggle_results, out_path=chart_path, is_mock=mock_smoke
+        baseline, kaggle_results, out_path=chart_path, is_mock=mock_smoke, llm_results=llm_results
     )
     return markdown, saved_chart
 

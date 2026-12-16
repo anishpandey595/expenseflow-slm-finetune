@@ -59,3 +59,18 @@ python -m src.indic_fin_edge --mode voice --text "kal raat coffee pe 180 uda diy
 - **Conservative Notification `EXPENSE -> SPAM_PROMO_OTP` (`28/224`)**: Zero-FPR bias occasionally routes abbreviated/typo OOD expense SMS (`"debtd 120 to..."`) to `SPAM_PROMO_OTP`.
 
 See [CONTRIBUTING_TASKS.md](CONTRIBUTING_TASKS.md) for ready-to-pick v2.2 PR tracks, and `hf_space/` to deploy the Free CPU Gradio Space.
+
+## v2.2 (Solo Launch Edition) & Cloud LLM Boss Benchmark
+
+`v2.2` upgrades training and quantization while keeping `data/eval_hard.jsonl` **byte-for-byte frozen** (SHA-256 `0cb557dbeb86d3847dbdf1db6370c9953f742cbf8e95c1e935004d28b9c83123`, enforced by `--train-only` in `src/dataset_generator.py`):
+- **50/50 Notification/Voice Rebalance & 166 Compositional Train Families**: Strong English directional `LENT` vs `BORROWED` and `SAVINGS` vs `SPLIT_RETURN` contrast, synthetic entity-agnostic train merchants, and mild English notification noise.
+- **Selective INT8 Quantization (`nodes_to_exclude`) + `1.4x` Voice Loss Weight**: Keeps the backbone INT8 (~32.3 MB) while excluding the 3 tiny linear output heads (`notif_logits`, `voice_logits`, `bio_logits`) in FP32 for higher BIO parity.
+- **Zero-Dependency Cloud LLM Boss Benchmark (`src/benchmark_llms.py`)**: Compares Gemini Flash / Groq Llama-3 against our 32 MB offline ONNX model on frozen `eval_hard.jsonl`:
+  ```powershell
+  # Dry-run offline smoke test (no API key needed)
+  python -m src.benchmark_llms --provider gemini --limit 20 --dry-run
+
+  # Live benchmark (reads GEMINI_API_KEY / GROQ_API_KEY from env)
+  python -m src.benchmark_llms --provider gemini --limit 200
+  python -m src.compare_benchmarks
+  ```

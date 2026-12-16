@@ -114,6 +114,7 @@ if str(V2_DIR) not in sys.path:
 from src.dataset_generator import normalize_text
 from src.evaluator import evaluate_predictions, load_jsonl_samples
 from src.modeling_spec import (
+    BIO_LOSS_WEIGHT,
     BIO_TAG2ID,
     DEFAULT_DROPOUT,
     DEFAULT_LABEL_SMOOTHING,
@@ -126,12 +127,15 @@ from src.modeling_spec import (
     MAX_INT8_MODEL_MB,
     MODEL_CANDIDATES,
     NOTIF_LABEL2ID,
+    NOTIF_LOSS_WEIGHT,
     TARGET_HF_REPO,
     VOICE_LABEL2ID,
+    VOICE_LOSS_WEIGHT,
     align_word_bio_to_subwords,
     compute_composite_score,
     decode_subword_bio_to_word_tags,
     export_label_map,
+    identify_head_node_names_from_io,
 )
 from src.schema import LANGUAGES, NOTIFICATION_LABELS, VOICE_LABELS
 
@@ -212,7 +216,7 @@ def compute_multitask_loss(
 
     notif_mask = task_ids == 0
     if notif_mask.any():
-        total_loss = total_loss + F.cross_entropy(
+        total_loss = total_loss + NOTIF_LOSS_WEIGHT * F.cross_entropy(
             notif_logits[notif_mask],
             notif_labels[notif_mask],
             label_smoothing=label_smoothing,
@@ -220,7 +224,7 @@ def compute_multitask_loss(
 
     voice_mask = task_ids == 1
     if voice_mask.any():
-        total_loss = total_loss + F.cross_entropy(
+        total_loss = total_loss + VOICE_LOSS_WEIGHT * F.cross_entropy(
             voice_logits[voice_mask],
             voice_labels[voice_mask],
             label_smoothing=label_smoothing,
@@ -231,7 +235,7 @@ def compute_multitask_loss(
         bio_labels.view(-1),
         ignore_index=IGNORE_INDEX,
     )
-    total_loss = total_loss + 1.5 * bio_loss
+    total_loss = total_loss + BIO_LOSS_WEIGHT * bio_loss
     return total_loss
 """))
 
@@ -458,10 +462,28 @@ def train_export_and_benchmark(
         dynamo=False,
     )
 
+    import onnx
+    onnx_model = onnx.load(str(fp32_onnx_path))
+    graph_nodes = [
+        {
+            "name": n.name,
+            "op_type": n.op_type,
+            "inputs": list(n.input),
+            "outputs": list(n.output),
+        }
+        for n in onnx_model.graph.node
+    ]
+    head_nodes_to_exclude = identify_head_node_names_from_io(
+        graph_nodes,
+        target_outputs=("notif_logits", "voice_logits", "bio_logits"),
+    )
+    print(f"[{short_name}] Selective INT8 excluding FP32 head nodes: {head_nodes_to_exclude}")
+
     quantize_dynamic(
         model_input=str(fp32_onnx_path),
         model_output=str(int8_onnx_path),
         weight_type=QuantType.QUInt8,
+        nodes_to_exclude=head_nodes_to_exclude,
     )
 
     fp32_mb = round(fp32_onnx_path.stat().st_size / (1024 * 1024), 2)
