@@ -1,4 +1,4 @@
-"""Free CPU HuggingFace Space Gradio Demo for IndicFin-Edge v2 (32.26 MB INT8 ONNX).
+"""Free CPU HuggingFace Space Gradio Demo for IndicFin-Edge v2.2 (32.27 MB INT8 ONNX).
 
 Zero PyTorch / transformers dependency — runs purely on onnxruntime + Rust tokenizers.
 """
@@ -234,11 +234,13 @@ def parse_input(mode: str, text: str) -> tuple[str, dict[str, float], dict[str, 
     return chips_html, prob_dict, json_out
 
 
-with gr.Blocks(title="IndicFin-Edge v2 — Sub-35 MB Financial Parser") as demo:
+with gr.Blocks(title="IndicFin-Edge v2.2 — Sub-35 MB Financial Parser") as demo:
     gr.Markdown(
-        "# 💸 IndicFin-Edge v2 (`32.26 MB` INT8 ONNX)\n"
+        "# 💸 IndicFin-Edge v2.2 (`32.27 MB` Selective-INT8 ONNX)\n"
         "Zero-PyTorch Dual-Head + BIO NER parser for **Indian English & Romanized Hinglish** "
-        "bank SMS, UPI pushes, spam traps, and voice logs. Model: [`anish595/indic-fin-edge-v2-onnx`](https://huggingface.co/anish595/indic-fin-edge-v2-onnx)."
+        "bank SMS, UPI pushes, spam traps, and voice logs (`3.5910` OOD Composite, `0.9169` Voice F1, "
+        "`0.8898` Notif F1, `0.9673` Amount EM, `0.00%` Spam FPR, `50.97 ms` CPU P50). "
+        "Model: [`anish595/indic-fin-edge-v2-onnx`](https://huggingface.co/anish595/indic-fin-edge-v2-onnx)."
     )
     with gr.Row():
         mode_radio = gr.Radio(["Notification", "Voice"], value="Notification", label="Dual-Head Mode")

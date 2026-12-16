@@ -1,33 +1,58 @@
 # IndicFin-Edge v2 (`v2-mobile-encoder`)
 
-A **32.26 MB INT8 ONNX** Dual-Head + BIO NER encoder for **Indian English (`en`)** and **Romanized Hinglish (`hinglish`)** bank SMS, UPI pushes (GPay, PhonePe, Paytm), Quick-Commerce alerts (Zepto, Blinkit, Swiggy, Zomato), spam/loan traps, and single-clause voice logs — **zero PyTorch required at inference**.
+A **32.27 MB Selective-INT8 ONNX** Dual-Head + BIO NER encoder for **Indian English (`en`)** and **Romanized Hinglish (`hinglish`)** bank SMS, UPI pushes (GPay, PhonePe, Paytm), Quick-Commerce alerts (Zepto, Blinkit, Swiggy, Zomato), spam/loan traps, and single-clause voice logs — **zero PyTorch required at inference, $0 API cost, 100% on-device privacy**.
 
-- **HuggingFace Model**: [`anish595/indic-fin-edge-v2-onnx`](https://huggingface.co/anish595/indic-fin-edge-v2-onnx) (`32.26 MB` `model_int8.onnx`, opset 17 `QUInt8`)
+- **HuggingFace Model**: [`anish595/indic-fin-edge-v2-onnx`](https://huggingface.co/anish595/indic-fin-edge-v2-onnx) (`32.27 MB` `model_int8.onnx`, opset 17 Selective `QUInt8` with FP32 linear heads)
 - **Zero-PyTorch Inference SDK**: `src/indic_fin_edge.py` (`onnxruntime` + Rust `tokenizers` + `numpy` + `pydantic`)
 - **Free CPU Gradio Demo**: `hf_space/app.py` (ready to deploy to HuggingFace Spaces)
 
-## Verified v2.1 Kaggle T4 Benchmark (`eval_hard.jsonl`, OOD `n=1,000`)
+## 32 MB Offline MiniLM-L12 vs Cloud LLMs vs Layer-0/1 Regex (`eval_hard.jsonl`)
 
-Evaluated on 1,000 strictly template-disjoint Out-of-Distribution samples (`33` OOD eval families vs `125` compositional train families, `0` text overlap, `0` PII):
+Evaluated on frozen `data/eval_hard.jsonl` (SHA-256 `0cb557dbeb86d3847dbdf1db6370c9953f742cbf8e95c1e935004d28b9c83123`; `33` strictly disjoint OOD template families vs `166` compositional train families, `0` text overlap, `0` PII). Offline models and Regex are evaluated on full `n=1,000`; Cloud LLM rows are evaluated on a deterministic `n=100` stratified OOD subset (`50` Notification + `50` Voice, balanced across `en`/`hinglish` and all classes).
 
-| Model | INT8 MB | P50 ms | Notif F1 | Spam FPR | Voice F1 | Amt EM | Merch F1 | Composite |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Layer-0/1 Regex Rules | Rules | 0.2 | 0.7081 | 0.1518 | 0.6805 | 0.8074 | 0.4969 | 2.3893 |
-| `MiniLM-L6-v2` | 21.84 | 28.88 | 0.8714 | 0.0000 | 0.5800 | 0.9369 | 0.6651 | 3.0534 |
-| **`MiniLM-L12` (Winner)** | **32.26** | **55.82** | **0.9184** | **0.0000** | **0.7468** | **0.9583** | **0.7734** | **3.3969** |
+| Model | Size / Runtime | P50 ms | Notif F1 | Spam FPR | Voice F1 | Amt EM | Merch F1 | Composite | Cost / 1M |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Layer-0/1 Regex Rules | Rules | 0.2 | 0.7081 | 0.1518 | 0.6805 | 0.8074 | 0.4969 | 2.3893 | $0.00 |
+| `MiniLM-L6-v2` (Fast Tier) | 21.84 MB | 25.97 | **0.9317** | **0.0000** | 0.7392 | 0.9200 | 0.7591 | 3.3500 | $0.00 |
+| **`MiniLM-L12` (Unified Winner)** | **32.27 MB** | **50.97** | 0.8898 | **0.0000** | **0.9169** | **0.9673** | **0.8170** | **3.5910** | **$0.00** |
+| NVIDIA NIM (`qwen/qwen4-35b-a3b`) `(n=100 stratified OOD)` | Cloud API | 1422.13 | 0.5427 | 0.0000 | 0.4051 | 0.3864 | 0.4310 | 1.7652 | $45.00 (₹3,825) |
+
+> **Why Offline `MiniLM-L12` Wins**: `27.9x` lower P50 latency (`50.97 ms` vs `1422.13 ms`), `0%` JSON parse failures (vs `59.0%` zero-shot JSON truncation/parse failure on Cloud NIM at `max_tokens=128`), `$0` API cost, and `+1.8258` higher composite score — all inside `32.27 MB` offline.
 
 ![Head-to-Head OOD Benchmark](assets/v2_head_to_head_benchmark.png)
 
-### Per-Language Breakdown (`MiniLM-L12`, `32.26 MB` INT8) & ONNX Parity
+### 2-Tier Edge Model Choice
+
+1. **Unified Dual-Head Tier (`MiniLM-L12`, `32.27 MB` INT8, `50.97 ms` P50)**: Best overall (`3.5910` composite), leading Voice F1 (`0.9169`), Amount EM (`0.9673`), and Merchant F1 (`0.8170`) with `0.00%` Spam FPR.
+2. **Ultra-Fast Notification Tier (`MiniLM-L6-v2`, `21.84 MB` INT8, `25.97 ms` P50)**: `2x` faster CPU inference and highest Notification Macro-F1 (`0.9317`, `0.00%` Spam FPR) when only SMS/notification parsing is needed.
+
+### Per-Language Breakdown (`MiniLM-L12`, `32.27 MB` INT8) & Selective INT8 Parity
 
 | Language Split | Count | Notif F1 | Spam FPR | Voice F1 | Amt EM | Merch F1 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Hinglish (`hinglish`)** | 459 | **0.9963** | 0.0000 | **0.8607** | **0.9976** | 0.7692 |
-| **English (`en`)** | 541 | 0.8693 | 0.0000 | 0.5266 | 0.9229 | **0.7774** |
+| **English (`en`)** | 541 | 0.8177 | 0.0000 | **0.9629** | 0.9379 | **0.8770** |
+| **Hinglish (`hinglish`)** | 459 | **1.0000** | 0.0000 | 0.8791 | **1.0000** | 0.7515 |
 
-- **FP32 → INT8 Compression**: `126.94 MB` → `32.26 MB` (`3.93x` smaller), P50 `55.82 ms` / P95 `57.69 ms` on CPU (`CPUExecutionProvider`).
-- **PyTorch-vs-INT8-ONNX Agreement**: `95.0%` Notification, `94.0%` Voice, `91.99%` BIO token-level agreement.
-- *Footnote on External GPT-2 Baseline*: `rawsun00001/banking-sms-json-parser-v8` (81.9M GPT-2) scored `0.0` `valid_json_rate` on `100` English notifications due to prompt-format mismatch (it expects its own instruction wrapper rather than raw SMS text), so we report this transparently as a format mismatch rather than a comparative win claim.
+- **FP32 → Selective INT8 Compression**: `126.94 MB` → `32.27 MB` (`3.93x` smaller), P50 `50.97 ms` / P95 `56.30 ms` on CPU (`CPUExecutionProvider`).
+- **Selective FP32-Head PyTorch-vs-INT8-ONNX Agreement**:
+  - `MiniLM-L12`: `93.0%` Notification, `85.0%` Voice, `91.3%` BIO token-level agreement.
+  - `MiniLM-L6-v2`: `94.0%` Notification, `88.0%` Voice, `97.31%` BIO token-level agreement (`86.23 MB` FP32 → `21.84 MB` INT8).
+- *Footnote on External GPT-2 Baseline*: `rawsun00001/banking-sms-json-parser-v8` (81.9M GPT-2) scored `0.0` `valid_json_rate` on `100` English notifications due to prompt-format mismatch (it expects its own instruction wrapper rather than raw SMS text), so we report this strictly as a prompt-format footnote rather than a comparative win claim.
+
+## v2.0 → v2.1 → v2.2 Ablation Story (Same Frozen `eval_hard.jsonl`)
+
+| Version | Key Changes | Notif F1 | Spam FPR | Voice F1 | Amt EM | Merch F1 | Composite |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **v2.0** | 39 rigid train families, CLS pooling, naive INT8 | 0.6063 | — | 0.4172 | — | — | — |
+| **v2.1** | 125 compositional families, Mean-Pooling + Dropout(0.2) + `label_smoothing=0.05`, `dynamo=False` ONNX | **0.9184** | **0.0000** | 0.7468 (EN `0.5266`) | 0.9583 | 0.7734 | 3.3969 |
+| **v2.2** | 166 train families, 50/50 task rebalance, entity-agnostic train merchants, `VOICE_LOSS_WEIGHT=1.4`, Selective FP32-head INT8 | 0.8898 | **0.0000** | **0.9169** (EN **`0.9629`**) | **0.9673** | **0.8170** | **3.5910** |
+
+## Transparent Known Error Modes (v2.2)
+
+- **Promo → Non-Financial Alert (`32/112` promos)**: With `0.00%` Spam FPR (`0` false alarms on genuine financial alerts), `32/112` promotional notifications are routed to non-financial `BILL_OR_ORDER_ALERT` rather than `SPAM_PROMO_OTP`.
+- **Voice `SPLIT_RETURN -> INCOME` (`15/42`)**: Short, context-light reimbursement phrases (`"rahul sent 200 back"`) occasionally map to `INCOME` instead of `SPLIT_RETURN`.
+
+See [CONTRIBUTING_TASKS.md](CONTRIBUTING_TASKS.md) for completed v2.2 tracks and open **v2.3** contributor tracks, and `hf_space/` for the Free CPU Gradio Space.
 
 ## 3-Line Python Quickstart (Zero PyTorch)
 
@@ -43,34 +68,11 @@ pred = parser.predict_notification("Dear UPI user A/C X3266 debited by 51.00 trf
 print(pred.label, pred.amount, pred.merchant, pred.account, f"{pred.latency_ms:.1f}ms")
 ```
 
-CLI usage:
+CLI & Cloud Boss Benchmark usage:
 ```powershell
 python -m src.indic_fin_edge --mode voice --text "kal raat coffee pe 180 uda diye"
+
+# Cloud LLM Boss Benchmark (reads GROQ_API_KEY / GEMINI_API_KEY / NVIDIA_API_KEY from env)
+python -m src.benchmark_llms --provider all --limit 100
+python -m src.compare_benchmarks
 ```
-
-## v2.0 → v2.1 Ablation Story (Why OOD Jumped)
-
-1. **v2.0 Diagnosis**: `MiniLM-L12` trained on 39 rigid templates suffered Voice `INCOME` 0/66 collapse, OOD Notif F1 `0.6063` / Voice F1 `0.4172`, and ONNX `batch_size=1` `LayerNorm` freeze.
-2. **v2.1 Fixes**: Expanded `src/dataset_generator.py` to **125 compositional train families** (`>= 1,200` Voice `INCOME` rows) while keeping `eval_hard.jsonl`'s 33 OOD families 100% disjoint; upgraded `DualHeadEdgeEncoder` to **Attention-Masked Mean Pooling + Dropout(0.2) + `label_smoothing=0.05`**; exported with `dynamo=False` (`opset_version=17`) and verified both `batch_size=1` and `batch_size=8` ONNX inference.
-
-## Honest Known Limitations (v2.2 Contributor Targets)
-
-- **English Voice Generalization (`0.5266` EN Voice F1 vs `0.8607` Hinglish Voice F1)**: Unseen OOD English phrasings (`"spotted Rohan 500"`, `"stashed 2000 away"`) cause `LENT -> BORROWED` (`25/53`) and `SAVINGS -> SPLIT_RETURN` (`22/48`) confusions.
-- **Conservative Notification `EXPENSE -> SPAM_PROMO_OTP` (`28/224`)**: Zero-FPR bias occasionally routes abbreviated/typo OOD expense SMS (`"debtd 120 to..."`) to `SPAM_PROMO_OTP`.
-
-See [CONTRIBUTING_TASKS.md](CONTRIBUTING_TASKS.md) for ready-to-pick v2.2 PR tracks, and `hf_space/` to deploy the Free CPU Gradio Space.
-
-## v2.2 (Solo Launch Edition) & Cloud LLM Boss Benchmark
-
-`v2.2` upgrades training and quantization while keeping `data/eval_hard.jsonl` **byte-for-byte frozen** (SHA-256 `0cb557dbeb86d3847dbdf1db6370c9953f742cbf8e95c1e935004d28b9c83123`, enforced by `--train-only` in `src/dataset_generator.py`):
-- **50/50 Notification/Voice Rebalance & 166 Compositional Train Families**: Strong English directional `LENT` vs `BORROWED` and `SAVINGS` vs `SPLIT_RETURN` contrast, synthetic entity-agnostic train merchants, and mild English notification noise.
-- **Selective INT8 Quantization (`nodes_to_exclude`) + `1.4x` Voice Loss Weight**: Keeps the backbone INT8 (~32.3 MB) while excluding the 3 tiny linear output heads (`notif_logits`, `voice_logits`, `bio_logits`) in FP32 for higher BIO parity.
-- **Zero-Dependency Cloud LLM Boss Benchmark (`src/benchmark_llms.py`)**: Compares Gemini Flash / Groq Llama-3 against our 32 MB offline ONNX model on frozen `eval_hard.jsonl`:
-  ```powershell
-  # Dry-run offline smoke test (no API key needed)
-  python -m src.benchmark_llms --provider gemini --limit 20 --dry-run
-
-  # Live benchmark (reads GEMINI_API_KEY / GROQ_API_KEY from env)
-  python -m src.benchmark_llms --provider gemini --limit 200
-  python -m src.compare_benchmarks
-  ```

@@ -97,12 +97,18 @@ def _collect_rows(
         )
     if llm_results:
         for entry in llm_results.get("models", []):
-            if entry.get("is_dry_run"):
+            if entry.get("is_dry_run") or entry.get("status", "ok") != "ok":
                 continue
             m = entry["metrics"]
+            base_name = entry.get("display_name", entry.get("model", "Cloud LLM"))
+            n_eval = entry.get("evaluated_samples") or entry.get("eval_count")
+            if n_eval and int(n_eval) < 1000 and "stratified OOD" not in base_name:
+                name_str = f"{base_name} (n={int(n_eval)} stratified OOD)"
+            else:
+                name_str = base_name
             rows.append(
                 {
-                    "name": entry.get("display_name", entry.get("model", "Cloud LLM")),
+                    "name": name_str,
                     "int8_mb": -1.0,
                     "p50_ms": float(entry.get("p50_ms", 0.0)),
                     "notification_macro_f1": float(m["notification_macro_f1"]),

@@ -1,8 +1,9 @@
-"""Zero-dependency Cloud LLM Boss Benchmark runner (Gemini Flash / Groq Llama-3).
+"""Zero-dependency Cloud LLM Boss Benchmark runner (Groq / Gemini / NVIDIA NIM).
 
 Uses ONLY Python standard library (``urllib.request``, ``json``, ``os``, ``time``)
 so it runs cleanly on low-spec laptops and CI without installing cloud SDKs.
-Reads ``GEMINI_API_KEY`` or ``GROQ_API_KEY`` strictly from environment variables.
+Reads ``GROQ_API_KEY``, ``GEMINI_API_KEY``, and ``NVIDIA_API_KEY`` strictly from
+environment variables and never prints or persists secret values.
 """
 
 from __future__ import annotations
@@ -26,32 +27,85 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_EVAL_PATH = ROOT_DIR / "data" / "eval_hard.jsonl"
 DEFAULT_OUT_PATH = ROOT_DIR / "eval" / "llm_boss_benchmark.json"
 
+PROVIDER_ENV_VARS: dict[str, str] = {
+    "groq": "GROQ_API_KEY",
+    "gemini": "GEMINI_API_KEY",
+    "nvidia": "NVIDIA_API_KEY",
+}
+
+PROVIDER_DISPLAY_NAMES: dict[str, str] = {
+    "groq": "Groq",
+    "gemini": "Gemini",
+    "nvidia": "NVIDIA NIM",
+}
+
 DEFAULT_MODELS: dict[str, str] = {
+    "groq": "llama-3.3-70b-versatile",
     "gemini": "gemini-2.5-flash",
+    "nvidia": "qwen/qwen4-35b-a3b",
+}
+
+FALLBACK_MODELS: dict[str, str] = {
     "groq": "llama-3.1-8b-instant",
+    "gemini": "gemini-2.0-flash",
+    "nvidia": "nvidia/nemotron-3.5-lightning-30b-a3b",
 }
 
 # Estimated blended cost per 1M calls (~180 input + 45 output tokens/call), USD & INR (1 USD = 85 INR)
 ESTIMATED_COST_PER_1M_USD: dict[str, float] = {
+    "groq": 35.0,
     "gemini": 36.0,
-    "groq": 12.6,
+    "nvidia": 45.0,
 }
 USD_TO_INR = 85.0
 
 _JSON_OBJ_RE = re.compile(r"\{.*\}", re.DOTALL)
+_SECRET_SCRUB_RE = re.compile(
+    r"(gsk_[A-Za-z0-9_\-]{8,}|AIza[A-Za-z0-9_\-]{10,}|nvapi-[A-Za-z0-9_\-]{8,}|Bearer\s+[A-Za-z0-9_\-\.]+)",
+    re.IGNORECASE,
+)
+
+
+def scrub_secrets(text: str, extra_secrets: Optional[list[str]] = None) -> str:
+    """Remove API keys or token patterns from any error/log string."""
+    cleaned = _SECRET_SCRUB_RE.sub("[REDACTED]", text)
+    if extra_secrets:
+        for secret in extra_secrets:
+            if secret and len(secret) >= 6:
+                cleaned = cleaned.replace(secret, "[REDACTED]")
+    return cleaned
 
 
 def stratified_eval_subset(
     samples: list[EdgeTrainingSample],
     limit: int = 200,
 ) -> list[EdgeTrainingSample]:
-    """Select a deterministic stratified subset across (task_type, language)."""
+    """Select a deterministic stratified subset across (task_type, language) and label classes."""
     if limit <= 0 or limit >= len(samples):
         return list(samples)
 
-    buckets: dict[tuple[str, str], list[EdgeTrainingSample]] = {}
+    # Group by (task_type, language) -> label -> samples
+    nested: dict[tuple[str, str], dict[str, list[EdgeTrainingSample]]] = {}
     for s in samples:
-        buckets.setdefault((s.task_type, s.language), []).append(s)
+        tl = (s.task_type, s.language)
+        nested.setdefault(tl, {}).setdefault(s.label, []).append(s)
+
+    # Flatten each (task_type, language) bucket via round-robin across its label classes
+    buckets: dict[tuple[str, str], list[EdgeTrainingSample]] = {}
+    for tl, label_map in nested.items():
+        ordered: list[EdgeTrainingSample] = []
+        label_keys = sorted(label_map.keys())
+        idx = 0
+        while True:
+            progressed = False
+            for lk in label_keys:
+                if idx < len(label_map[lk]):
+                    ordered.append(label_map[lk][idx])
+                    progressed = True
+            if not progressed:
+                break
+            idx += 1
+        buckets[tl] = ordered
 
     selected: list[EdgeTrainingSample] = []
     keys = sorted(buckets.keys())
@@ -144,46 +198,118 @@ def parse_llm_json_response(
     }, True
 
 
-def _call_gemini(prompt: str, model: str, api_key: str, timeout: float = 20.0) -> str:
-    url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-        f"?key={api_key}"
-    )
+def build_gemini_request(prompt: str, model: str, api_key: str) -> urllib.request.Request:
+    """Build Gemini ``generateContent`` request with API key strictly in ``x-goog-api-key`` header."""
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {"temperature": 0.0, "maxOutputTokens": 128},
     }
-    req = urllib.request.Request(
+    return urllib.request.Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
+        headers={
+            "Content-Type": "application/json",
+            "x-goog-api-key": api_key,
+        },
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        body = json.loads(resp.read().decode("utf-8"))
-    return str(body["candidates"][0]["content"]["parts"][0]["text"])
 
 
-def _call_groq(prompt: str, model: str, api_key: str, timeout: float = 20.0) -> str:
-    url = "https://api.groq.com/openai/v1/chat/completions"
+def build_openai_compat_request(
+    url: str,
+    prompt: str,
+    model: str,
+    api_key: str,
+) -> urllib.request.Request:
+    """Build OpenAI-compatible chat completions request (Groq / NVIDIA NIM)."""
     payload = {
         "model": model,
         "messages": [{"role": "user", "content": prompt}],
         "temperature": 0.0,
         "max_tokens": 128,
     }
-    req = urllib.request.Request(
+    return urllib.request.Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
         headers={
             "Content-Type": "application/json",
             "Authorization": f"Bearer {api_key}",
+            "User-Agent": "expenseflow-v2-benchmark/1.0",
         },
         method="POST",
+    )
+
+
+def _call_gemini(prompt: str, model: str, api_key: str, timeout: float = 25.0) -> str:
+    req = build_gemini_request(prompt, model, api_key)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        body = json.loads(resp.read().decode("utf-8"))
+    return str(body["candidates"][0]["content"]["parts"][0]["text"])
+
+
+def _call_groq(prompt: str, model: str, api_key: str, timeout: float = 25.0) -> str:
+    req = build_openai_compat_request(
+        "https://api.groq.com/openai/v1/chat/completions",
+        prompt,
+        model,
+        api_key,
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         body = json.loads(resp.read().decode("utf-8"))
     return str(body["choices"][0]["message"]["content"])
+
+
+def _call_nvidia(prompt: str, model: str, api_key: str, timeout: float = 30.0) -> str:
+    req = build_openai_compat_request(
+        "https://integrate.api.nvidia.com/v1/chat/completions",
+        prompt,
+        model,
+        api_key,
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        body = json.loads(resp.read().decode("utf-8"))
+    return str(body["choices"][0]["message"]["content"])
+
+
+def _call_provider_with_retry(
+    provider: str,
+    prompt: str,
+    model: str,
+    api_key: str,
+    max_retries: int = 4,
+    sleep_fn: Callable[[float], None] = time.sleep,
+) -> str:
+    """Call provider with exponential backoff on HTTP 429 / 5xx / transient network errors."""
+    call_fn = {
+        "gemini": _call_gemini,
+        "groq": _call_groq,
+        "nvidia": _call_nvidia,
+    }[provider]
+
+    last_exc: Optional[Exception] = None
+    for attempt in range(max_retries + 1):
+        try:
+            return call_fn(prompt, model, api_key)
+        except urllib.error.HTTPError as exc:
+            last_exc = exc
+            if exc.code in (429, 500, 502, 503, 504) and attempt < max_retries:
+                retry_after = exc.headers.get("Retry-After") if exc.headers else None
+                try:
+                    wait_s = float(retry_after) if retry_after else (1.5 * (2 ** attempt))
+                except ValueError:
+                    wait_s = 1.5 * (2 ** attempt)
+                sleep_fn(min(wait_s, 20.0))
+                continue
+            raise
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            last_exc = exc
+            if attempt < max_retries:
+                sleep_fn(min(1.5 * (2 ** attempt), 15.0))
+                continue
+            raise
+    assert last_exc is not None
+    raise last_exc
 
 
 def _percentile(sorted_vals: list[float], pct: float) -> float:
@@ -193,24 +319,51 @@ def _percentile(sorted_vals: list[float], pct: float) -> float:
     return round(sorted_vals[idx], 2)
 
 
+def _save_benchmark_entries(
+    out_path: Path,
+    eval_path: Path,
+    new_entries: list[dict[str, Any]],
+) -> None:
+    existing_models: list[dict[str, Any]] = []
+    replace_keys = {(e.get("provider"), e.get("model")) for e in new_entries}
+    if out_path.exists():
+        try:
+            old = json.loads(out_path.read_text(encoding="utf-8"))
+            existing_models = [
+                m for m in old.get("models", [])
+                if (m.get("provider"), m.get("model")) not in replace_keys
+            ]
+        except Exception:
+            existing_models = []
+    existing_models.extend(new_entries)
+    payload = {
+        "eval_path": str(eval_path.name),
+        "models": existing_models,
+    }
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
 def run_llm_benchmark(
     *,
     provider: str = "gemini",
     model: Optional[str] = None,
     eval_path: Path = DEFAULT_EVAL_PATH,
     out_path: Path = DEFAULT_OUT_PATH,
-    limit: int = 200,
+    limit: int = 100,
     dry_run: bool = False,
     caller_override: Optional[Callable[[str], str]] = None,
+    request_delay_s: float = 0.25,
 ) -> dict[str, Any]:
     """Run zero-shot Cloud LLM benchmark on frozen ``eval_hard.jsonl``."""
     if provider not in DEFAULT_MODELS:
         raise ValueError(f"Unsupported provider {provider!r}; expected one of {sorted(DEFAULT_MODELS)}")
     model_name = model or DEFAULT_MODELS[provider]
+    fallback_model = FALLBACK_MODELS.get(provider)
 
     api_key = ""
     if not dry_run and caller_override is None:
-        env_var = "GEMINI_API_KEY" if provider == "gemini" else "GROQ_API_KEY"
+        env_var = PROVIDER_ENV_VARS[provider]
         api_key = os.environ.get(env_var, "").strip()
         if not api_key:
             raise RuntimeError(
@@ -223,14 +376,14 @@ def run_llm_benchmark(
     preds: list[dict[str, Any]] = []
     latencies_ms: list[float] = []
     parse_failures = 0
+    active_model = model_name
 
-    for s in samples:
+    for idx, s in enumerate(samples):
         prompt = build_zero_shot_prompt(s)
         t0 = time.perf_counter()
         if caller_override is not None:
             raw_reply = caller_override(prompt)
         elif dry_run:
-            # Deterministic offline dry-run simulation using baseline rules formatted as JSON
             sim = predict_sample(s)
             raw_reply = json.dumps({
                 "label": sim["label"],
@@ -238,10 +391,17 @@ def run_llm_benchmark(
                 "merchant": sim["merchant"],
                 "account": sim["account"],
             })
-        elif provider == "gemini":
-            raw_reply = _call_gemini(prompt, model_name, api_key)
         else:
-            raw_reply = _call_groq(prompt, model_name, api_key)
+            try:
+                raw_reply = _call_provider_with_retry(provider, prompt, active_model, api_key)
+            except Exception:
+                if model is None and fallback_model and active_model != fallback_model:
+                    active_model = fallback_model
+                    raw_reply = _call_provider_with_retry(provider, prompt, active_model, api_key)
+                else:
+                    raise
+            if request_delay_s > 0 and idx < len(samples) - 1:
+                time.sleep(request_delay_s)
         latencies_ms.append((time.perf_counter() - t0) * 1000.0)
 
         parsed_pred, ok = parse_llm_json_response(raw_reply, s.task_type)
@@ -252,63 +412,109 @@ def run_llm_benchmark(
     metrics = evaluate_predictions(samples, preds)
     sorted_lat = sorted(latencies_ms)
     cost_usd = ESTIMATED_COST_PER_1M_USD[provider]
+    cost_inr = round(cost_usd * USD_TO_INR, 2)
+    json_fail_rate = round(parse_failures / max(1, len(samples)), 4)
+    disp_prefix = PROVIDER_DISPLAY_NAMES.get(provider, provider.capitalize())
+
     entry = {
         "provider": provider,
-        "model": model_name,
-        "display_name": f"{provider.capitalize()} ({model_name})",
+        "model": active_model,
+        "display_name": f"{disp_prefix} ({active_model})",
+        "status": "ok",
+        "evaluated_samples": len(samples),
         "eval_count": len(samples),
         "is_dry_run": dry_run,
+        "notif_f1": metrics["notification_macro_f1"],
+        "spam_fpr": metrics["notification_spam_fpr"],
+        "voice_f1": metrics["voice_macro_f1"],
+        "amount_em": metrics["amount_exact_match"],
+        "merchant_f1": metrics["merchant_entity_f1"],
         "p50_ms": _percentile(sorted_lat, 50.0),
         "p95_ms": _percentile(sorted_lat, 95.0),
-        "json_parse_failure_rate": round(parse_failures / max(1, len(samples)), 4),
+        "json_fail_rate": json_fail_rate,
+        "json_parse_failure_rate": json_fail_rate,
+        "est_usd_per_1m": cost_usd,
+        "est_inr_per_1m": cost_inr,
         "est_cost_1m_usd": cost_usd,
-        "est_cost_1m_inr": round(cost_usd * USD_TO_INR, 2),
+        "est_cost_1m_inr": cost_inr,
         "composite_score": compute_composite_score(metrics),
         "metrics": metrics,
     }
-
-    existing_models: list[dict[str, Any]] = []
-    if out_path.exists():
-        try:
-            old = json.loads(out_path.read_text(encoding="utf-8"))
-            existing_models = [
-                m for m in old.get("models", [])
-                if not (m.get("provider") == provider and m.get("model") == model_name)
-            ]
-        except Exception:
-            existing_models = []
-    existing_models.append(entry)
-
-    payload = {
-        "eval_path": str(eval_path.name),
-        "models": existing_models,
-    }
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    _save_benchmark_entries(out_path, eval_path, [entry])
     return entry
+
+
+def run_all_providers(
+    *,
+    eval_path: Path = DEFAULT_EVAL_PATH,
+    out_path: Path = DEFAULT_OUT_PATH,
+    limit: int = 100,
+    dry_run: bool = False,
+    request_delay_s: float = 0.25,
+) -> list[dict[str, Any]]:
+    """Run every configured provider (env key present, or all in dry-run) with error isolation."""
+    results: list[dict[str, Any]] = []
+    for prov in ("groq", "gemini", "nvidia"):
+        env_var = PROVIDER_ENV_VARS[prov]
+        key_val = os.environ.get(env_var, "").strip()
+        if not dry_run and not key_val:
+            continue
+        try:
+            entry = run_llm_benchmark(
+                provider=prov,
+                eval_path=eval_path,
+                out_path=out_path,
+                limit=limit,
+                dry_run=dry_run,
+                request_delay_s=request_delay_s,
+            )
+            results.append(entry)
+        except Exception as exc:
+            err_entry = {
+                "provider": prov,
+                "model": DEFAULT_MODELS[prov],
+                "display_name": f"{PROVIDER_DISPLAY_NAMES[prov]} ({DEFAULT_MODELS[prov]})",
+                "status": "error",
+                "evaluated_samples": 0,
+                "eval_count": 0,
+                "is_dry_run": dry_run,
+                "error": scrub_secrets(str(exc), [key_val]),
+            }
+            _save_benchmark_entries(out_path, eval_path, [err_entry])
+            results.append(err_entry)
+    return results
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Benchmark Cloud LLMs (Gemini/Groq) on frozen eval_hard.jsonl."
+        description="Benchmark Cloud LLMs (Groq / Gemini / NVIDIA NIM) on frozen eval_hard.jsonl."
     )
-    parser.add_argument("--provider", choices=["gemini", "groq"], default="gemini")
+    parser.add_argument("--provider", choices=["groq", "gemini", "nvidia", "all"], default="all")
     parser.add_argument("--model", default=None, help="Override provider default model.")
     parser.add_argument("--eval-path", type=Path, default=DEFAULT_EVAL_PATH)
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT_PATH)
-    parser.add_argument("--limit", type=int, default=200)
+    parser.add_argument("--limit", type=int, default=100)
     parser.add_argument("--dry-run", action="store_true", help="Run offline simulation without API keys.")
     args = parser.parse_args()
 
-    result = run_llm_benchmark(
-        provider=args.provider,
-        model=args.model,
-        eval_path=args.eval_path,
-        out_path=args.out,
-        limit=args.limit,
-        dry_run=args.dry_run,
-    )
-    print(json.dumps(result, indent=2, ensure_ascii=False))
+    if args.provider == "all":
+        results = run_all_providers(
+            eval_path=args.eval_path,
+            out_path=args.out,
+            limit=args.limit,
+            dry_run=args.dry_run,
+        )
+        print(json.dumps({"models": results}, indent=2, ensure_ascii=False))
+    else:
+        result = run_llm_benchmark(
+            provider=args.provider,
+            model=args.model,
+            eval_path=args.eval_path,
+            out_path=args.out,
+            limit=args.limit,
+            dry_run=args.dry_run,
+        )
+        print(json.dumps(result, indent=2, ensure_ascii=False))
 
 
 if __name__ == "__main__":

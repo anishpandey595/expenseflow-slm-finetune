@@ -12,9 +12,16 @@ from pathlib import Path
 import pytest
 
 from src.benchmark_llms import (
+    DEFAULT_MODELS,
+    FALLBACK_MODELS,
+    PROVIDER_ENV_VARS,
+    build_gemini_request,
+    build_openai_compat_request,
     build_zero_shot_prompt,
     parse_llm_json_response,
+    run_all_providers,
     run_llm_benchmark,
+    scrub_secrets,
     stratified_eval_subset,
 )
 from src.compare_benchmarks import format_markdown_leaderboard, run_comparison
@@ -299,3 +306,163 @@ def test_compare_benchmarks_merges_live_llm_results(tmp_path):
     assert "Gemini (gemini-2.5-flash)" in md
     assert "Cloud API" in md
     assert chart.exists()
+
+
+# ---------------------------------------------------------------------------
+# 5. Multi-Provider Cloud LLM, Security & v2.2 Launch Lock-In Verification
+# ---------------------------------------------------------------------------
+
+def test_nvidia_provider_config_and_payload_builder():
+    assert PROVIDER_ENV_VARS["nvidia"] == "NVIDIA_API_KEY"
+    assert DEFAULT_MODELS["nvidia"]
+    assert FALLBACK_MODELS["nvidia"]
+    req = build_openai_compat_request(
+        "https://integrate.api.nvidia.com/v1/chat/completions",
+        "Classify this SMS",
+        DEFAULT_MODELS["nvidia"],
+        "nvapi-dummy-test-token",
+    )
+    assert req.full_url == "https://integrate.api.nvidia.com/v1/chat/completions"
+    assert req.get_header("Authorization") == "Bearer nvapi-dummy-test-token"
+    body = json.loads(req.data.decode("utf-8"))
+    assert body["model"] == DEFAULT_MODELS["nvidia"]
+    assert body["temperature"] == 0.0
+
+
+def test_gemini_request_uses_header_not_query_string():
+    dummy_key = "AIzaDummyTestKey1234567890"
+    req = build_gemini_request("hello", "gemini-2.5-flash", dummy_key)
+    assert dummy_key not in req.full_url
+    assert "?key=" not in req.full_url
+    assert req.get_header("X-goog-api-key") == dummy_key
+
+
+@pytest.mark.parametrize(
+    "raw_secret",
+    [
+        "gsk_abc1234567890xyz",
+        "AIzaSyDummyKeyValue123456",
+        "nvapi-dummy1234567890abcd",
+    ],
+)
+def test_scrub_secrets_redacts_api_keys(raw_secret):
+    msg = f"HTTP 401 failed with token {raw_secret} in header"
+    cleaned = scrub_secrets(msg, [raw_secret])
+    assert raw_secret not in cleaned
+    assert "[REDACTED]" in cleaned
+
+
+def test_run_all_providers_skips_missing_keys_and_isolates_errors(monkeypatch, tmp_path):
+    for env_var in PROVIDER_ENV_VARS.values():
+        monkeypatch.delenv(env_var, raising=False)
+    monkeypatch.setenv("NVIDIA_API_KEY", "nvapi-fake-for-isolation-test")
+
+    def _boom(*_args, **_kwargs):
+        raise RuntimeError("boom with nvapi-fake-for-isolation-test")
+
+    monkeypatch.setattr("src.benchmark_llms._call_provider_with_retry", _boom)
+    out_json = tmp_path / "all_out.json"
+    results = run_all_providers(eval_path=EVAL_PATH, out_path=out_json, limit=4, request_delay_s=0.0)
+    assert len(results) == 1
+    assert results[0]["provider"] == "nvidia"
+    assert results[0]["status"] == "error"
+    assert "nvapi-fake-for-isolation-test" not in results[0]["error"]
+
+
+def test_compare_benchmarks_annotates_stratified_and_skips_errors(tmp_path):
+    llm_json = tmp_path / "llm_multi.json"
+    llm_json.write_text(
+        json.dumps(
+            {
+                "models": [
+                    {
+                        "provider": "nvidia",
+                        "display_name": "NVIDIA NIM (qwen/qwen4-35b-a3b)",
+                        "status": "ok",
+                        "evaluated_samples": 100,
+                        "is_dry_run": False,
+                        "p50_ms": 1400.0,
+                        "composite_score": 1.76,
+                        "metrics": {
+                            "notification_macro_f1": 0.54,
+                            "notification_spam_fpr": 0.0,
+                            "voice_macro_f1": 0.40,
+                            "amount_exact_match": 0.39,
+                            "merchant_entity_f1": 0.43,
+                        },
+                    },
+                    {
+                        "provider": "groq",
+                        "display_name": "Groq (llama-3.3-70b-versatile)",
+                        "status": "error",
+                        "evaluated_samples": 0,
+                        "is_dry_run": False,
+                        "error": "HTTP 429",
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    out_png = tmp_path / "multi.png"
+    md, chart = run_comparison(
+        baseline_path=BASELINE_PATH,
+        kaggle_path=KAGGLE_PATH,
+        chart_path=out_png,
+        llm_path=llm_json,
+    )
+    assert "NVIDIA NIM (qwen/qwen4-35b-a3b) (n=100 stratified OOD)" in md
+    assert "Groq" not in md
+    assert chart.exists()
+
+
+def test_v22_kaggle_winner_meets_launch_thresholds():
+    data = json.loads(KAGGLE_PATH.read_text(encoding="utf-8"))
+    winner = next(m for m in data["models"] if m["short_name"] == "minilm-l12")
+    metrics = winner["metrics"]
+    assert winner["composite_score"] >= 3.55
+    assert metrics["voice_macro_f1"] >= 0.90
+    assert metrics["notification_spam_fpr"] == 0.0
+    assert metrics["amount_exact_match"] >= 0.96
+    assert metrics["merchant_entity_f1"] >= 0.80
+    assert winner["int8_mb"] < 35.0
+
+
+def test_hf_space_app_passes_ast_and_zero_torch():
+    app_path = V2_DIR / "hf_space" / "app.py"
+    source = app_path.read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    imported = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                imported.add(alias.name.split(".")[0])
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            imported.add(node.module.split(".")[0])
+    for forbidden in ("torch", "transformers", "openai", "groq", "google"):
+        assert forbidden not in imported
+    assert "32.27 MB" in source
+
+
+@pytest.mark.parametrize(
+    "needle",
+    [
+        "3.5910",
+        "32.27 MB",
+        "v2.0 → v2.1 → v2.2",
+        "NVIDIA NIM",
+        "0cb557dbeb86d3847dbdf1db6370c9953f742cbf8e95c1e935004d28b9c83123",
+        "rawsun00001/banking-sms-json-parser-v8",
+    ],
+)
+def test_readme_contains_verified_v22_launch_sections(needle):
+    readme_text = (V2_DIR / "README.md").read_text(encoding="utf-8")
+    assert needle in readme_text
+
+
+def test_contributing_tasks_lists_v23_tracks():
+    contrib_text = (V2_DIR / "CONTRIBUTING_TASKS.md").read_text(encoding="utf-8")
+    assert "v2.3" in contrib_text
+    assert "ONNX Runtime Web" in contrib_text
+    assert "Static QDQ Quantization" in contrib_text
+

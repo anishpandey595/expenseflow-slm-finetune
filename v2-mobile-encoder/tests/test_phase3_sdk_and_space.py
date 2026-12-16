@@ -352,14 +352,14 @@ def test_kaggle_head_to_head_results_json_matches_verified_v21_run():
     assert {"minilm-l6", "minilm-l12"}.issubset(by_name.keys())
 
     l12 = by_name["minilm-l12"]
-    assert l12["int8_mb"] == pytest.approx(32.26)
+    assert l12["int8_mb"] == pytest.approx(32.27)
     assert l12["fp32_mb"] == pytest.approx(126.94)
-    assert l12["composite_score"] == pytest.approx(3.3969)
-    assert l12["metrics"]["notification_macro_f1"] == pytest.approx(0.9184)
+    assert l12["composite_score"] == pytest.approx(3.591)
+    assert l12["metrics"]["notification_macro_f1"] == pytest.approx(0.8898)
     assert l12["metrics"]["notification_spam_fpr"] == pytest.approx(0.0)
-    assert l12["metrics"]["voice_macro_f1"] == pytest.approx(0.7468)
-    assert l12["metrics"]["per_language"]["hinglish"]["notification_macro_f1"] == pytest.approx(0.9963)
-    assert l12["metrics"]["per_language"]["en"]["voice_macro_f1"] == pytest.approx(0.5266)
+    assert l12["metrics"]["voice_macro_f1"] == pytest.approx(0.9169)
+    assert l12["metrics"]["per_language"]["hinglish"]["notification_macro_f1"] == pytest.approx(1.0)
+    assert l12["metrics"]["per_language"]["en"]["voice_macro_f1"] == pytest.approx(0.9629)
 
 
 @pytest.mark.parametrize(

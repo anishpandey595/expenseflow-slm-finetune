@@ -1,0 +1,56 @@
+{
+  "eval_path": "eval_hard.jsonl",
+  "models": [
+    {
+      "provider": "nvidia",
+      "model": "qwen/qwen4-35b-a3b",
+      "display_name": "NVIDIA NIM (qwen/qwen4-35b-a3b)",
+      "status": "ok",
+      "evaluated_samples": 100,
+      "eval_count": 100,
+      "is_dry_run": false,
+      "notif_f1": 0.5427,
+      "spam_fpr": 0.0,
+      "voice_f1": 0.4051,
+      "amount_em": 0.3864,
+      "merchant_f1": 0.431,
+      "p50_ms": 1422.13,
+      "p95_ms": 2639.24,
+      "json_fail_rate": 0.59,
+      "json_parse_failure_rate": 0.59,
+      "est_usd_per_1m": 45.0,
+      "est_inr_per_1m": 3825.0,
+      "est_cost_1m_usd": 45.0,
+      "est_cost_1m_inr": 3825.0,
+      "composite_score": 1.7652,
+      "metrics": {
+        "total_samples": 100,
+        "notification_count": 50,
+        "voice_count": 50,
+        "notification_macro_f1": 0.5427,
+        "notification_spam_fpr": 0.0,
+        "voice_macro_f1": 0.4051,
+        "amount_exact_match": 0.3864,
+        "merchant_entity_f1": 0.431,
+        "per_language": {
+          "en": {
+            "count": 50,
+            "notification_macro_f1": 0.5364,
+            "notification_spam_fpr": 0.0,
+            "voice_macro_f1": 0.4667,
+            "amount_exact_match": 0.4545,
+            "merchant_entity_f1": 0.5161
+          },
+          "hinglish": {
+            "count": 50,
+            "notification_macro_f1": 0.5067,
+            "notification_spam_fpr": 0.0,
+            "voice_macro_f1": 0.2889,
+            "amount_exact_match": 0.3182,
+            "merchant_entity_f1": 0.3333
+          }
+        }
+      }
+    }
+  ]
+}

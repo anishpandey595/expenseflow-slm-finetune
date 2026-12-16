@@ -13,37 +13,37 @@
       "use_fp16": true,
       "fp32_mb": 86.23,
       "int8_mb": 21.84,
-      "p50_ms": 28.88,
-      "p95_ms": 31.48,
-      "onnx_notif_agreement": 0.93,
-      "onnx_voice_agreement": 0.87,
-      "onnx_bio_agreement": 0.9634,
-      "composite_score": 3.0534,
+      "p50_ms": 25.97,
+      "p95_ms": 29.01,
+      "onnx_notif_agreement": 0.94,
+      "onnx_voice_agreement": 0.88,
+      "onnx_bio_agreement": 0.9731,
+      "composite_score": 3.35,
       "metrics": {
         "total_samples": 1000,
         "notification_count": 597,
         "voice_count": 403,
-        "notification_macro_f1": 0.8714,
+        "notification_macro_f1": 0.9317,
         "notification_spam_fpr": 0.0,
-        "voice_macro_f1": 0.58,
-        "amount_exact_match": 0.9369,
-        "merchant_entity_f1": 0.6651,
+        "voice_macro_f1": 0.7392,
+        "amount_exact_match": 0.92,
+        "merchant_entity_f1": 0.7591,
         "per_language": {
           "en": {
             "count": 541,
-            "notification_macro_f1": 0.7611,
+            "notification_macro_f1": 0.8833,
             "notification_spam_fpr": 0.0,
-            "voice_macro_f1": 0.3099,
+            "voice_macro_f1": 0.6671,
             "amount_exact_match": 0.9465,
-            "merchant_entity_f1": 0.6821
+            "merchant_entity_f1": 0.7821
           },
           "hinglish": {
             "count": 459,
             "notification_macro_f1": 1.0,
             "notification_spam_fpr": 0.0,
-            "voice_macro_f1": 0.7856,
-            "amount_exact_match": 0.9264,
-            "merchant_entity_f1": 0.6458
+            "voice_macro_f1": 0.757,
+            "amount_exact_match": 0.8907,
+            "merchant_entity_f1": 0.733
           }
         }
       },
@@ -55,38 +55,38 @@
       "hf_model_id": "microsoft/MiniLM-L12-H384-uncased",
       "use_fp16": true,
       "fp32_mb": 126.94,
-      "int8_mb": 32.26,
-      "p50_ms": 55.82,
-      "p95_ms": 57.69,
-      "onnx_notif_agreement": 0.95,
-      "onnx_voice_agreement": 0.94,
-      "onnx_bio_agreement": 0.9199,
-      "composite_score": 3.3969,
+      "int8_mb": 32.27,
+      "p50_ms": 50.97,
+      "p95_ms": 56.3,
+      "onnx_notif_agreement": 0.93,
+      "onnx_voice_agreement": 0.85,
+      "onnx_bio_agreement": 0.913,
+      "composite_score": 3.591,
       "metrics": {
         "total_samples": 1000,
         "notification_count": 597,
         "voice_count": 403,
-        "notification_macro_f1": 0.9184,
+        "notification_macro_f1": 0.8898,
         "notification_spam_fpr": 0.0,
-        "voice_macro_f1": 0.7468,
-        "amount_exact_match": 0.9583,
-        "merchant_entity_f1": 0.7734,
+        "voice_macro_f1": 0.9169,
+        "amount_exact_match": 0.9673,
+        "merchant_entity_f1": 0.817,
         "per_language": {
           "en": {
             "count": 541,
-            "notification_macro_f1": 0.8693,
+            "notification_macro_f1": 0.8177,
             "notification_spam_fpr": 0.0,
-            "voice_macro_f1": 0.5266,
-            "amount_exact_match": 0.9229,
-            "merchant_entity_f1": 0.7774
+            "voice_macro_f1": 0.9629,
+            "amount_exact_match": 0.9379,
+            "merchant_entity_f1": 0.877
           },
           "hinglish": {
             "count": 459,
-            "notification_macro_f1": 0.9963,
+            "notification_macro_f1": 1.0,
             "notification_spam_fpr": 0.0,
-            "voice_macro_f1": 0.8607,
-            "amount_exact_match": 0.9976,
-            "merchant_entity_f1": 0.7692
+            "voice_macro_f1": 0.8791,
+            "amount_exact_match": 1.0,
+            "merchant_entity_f1": 0.7515
           }
         }
       },
