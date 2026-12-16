@@ -106,8 +106,8 @@ def test_eval_covers_all_voice_labels(eval_samples, label):
 
 @pytest.mark.parametrize("lang", LANGUAGES)
 def test_train_and_eval_cover_all_languages(train_samples, eval_samples, lang):
-    assert sum(1 for s in train_samples if s.language == lang) >= 4000
-    assert sum(1 for s in eval_samples if s.language == lang) >= 150
+    assert sum(1 for s in train_samples if s.language == lang) >= 9000
+    assert sum(1 for s in eval_samples if s.language == lang) >= 400
 
 
 def test_task_and_language_ratios_within_target_bounds(train_samples, eval_samples):
@@ -115,10 +115,11 @@ def test_task_and_language_ratios_within_target_bounds(train_samples, eval_sampl
         n = len(split)
         notif_ratio = sum(1 for s in split if s.task_type == "notification") / n
         en_ratio = sum(1 for s in split if s.language == "en") / n
-        hi_ratio = sum(1 for s in split if s.language == "hi_deva") / n
+        hinglish_ratio = sum(1 for s in split if s.language == "hinglish") / n
         assert 0.58 <= notif_ratio <= 0.72
-        assert 0.38 <= en_ratio <= 0.52
-        assert 0.15 <= hi_ratio <= 0.25
+        assert 0.48 <= en_ratio <= 0.62
+        assert 0.38 <= hinglish_ratio <= 0.52
+        assert all(s.language in {"en", "hinglish"} for s in split)
 
 
 def test_spam_samples_all_o_bio_tags_across_both_splits(train_samples, eval_samples):
@@ -142,7 +143,6 @@ def test_spam_samples_all_o_bio_tags_across_both_splits(train_samples, eval_samp
         ("disguised_loan_transfer", "SPAM_PROMO_OTP"),
         ("disguised_fake_late_fee", "SPAM_PROMO_OTP"),
         ("disguised_hinglish_promo", "SPAM_PROMO_OTP"),
-        ("disguised_hi_deva_promo", "SPAM_PROMO_OTP"),
     ],
 )
 def test_eval_hard_contains_required_ood_adversarial_traps(eval_samples, trap_type, expected_label):
@@ -195,6 +195,9 @@ def test_eval_hard_covers_slang_and_typo_voice_clauses(eval_samples):
     assert any("zomto" in t for t in texts)
     assert any("uda diye" in t for t in texts)
     assert any("udhar pakda" in t for t in texts)
+    assert "ram ne usko 150 diya" in texts
+    assert "kal raat coffee pe 180 uda diye" in texts
+    assert "nishtha ne 50 return kiye instamart ke" in texts
 
 
 def test_eval_hard_generation_is_deterministic():

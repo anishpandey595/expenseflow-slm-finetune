@@ -30,7 +30,7 @@ BIO_TAGS: list[str] = [
     "B-ACC",
     "I-ACC",
 ]
-LANGUAGES: list[str] = ["en", "hinglish", "hi_deva"]
+LANGUAGES: list[str] = ["en", "hinglish"]
 CHANNELS: list[str] = [
     "bank_sms",
     "upi_push",
@@ -41,7 +41,7 @@ CHANNELS: list[str] = [
 ]
 
 TaskType = Literal["notification", "voice"]
-LanguageType = Literal["en", "hinglish", "hi_deva"]
+LanguageType = Literal["en", "hinglish"]
 ChannelType = Literal[
     "bank_sms",
     "upi_push",

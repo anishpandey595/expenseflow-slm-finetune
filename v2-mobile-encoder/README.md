@@ -1,66 +1,73 @@
 # ExpenseFlow v2 Mobile Encoder (`v2-mobile-encoder`)
 
-Phase 1 foundation for a **sub-50 MB Multilingual Dual-Head Edge Financial Parser** supporting **English**, **Romanized Hinglish**, and **Hindi Devanagari** across Indian Bank SMS, UPI pushes (GPay, PhonePe, Paytm), Quick-Commerce pushes (Zepto, Blinkit, Swiggy, Zomato), Bill/Order alerts, Adversarial Spam/Scam/OTP traps, and single-clause Voice logs.
+Phase 1 + Phase 2 pipeline for a **sub-45 MB Latin-Script Dual-Head Edge Financial Parser** supporting **Indian English (`en`)** and **Romanized Hinglish (`hinglish`)** across Indian Bank SMS, UPI pushes (GPay, PhonePe, Paytm), Quick-Commerce pushes (Zepto, Blinkit, Swiggy, Zomato), Bill/Order alerts, Adversarial Spam/Scam/OTP traps, and single-clause Voice logs.
+
+> **Why Latin-Script Only (`en` + `hinglish`)?** Locking to Latin script eliminates Devanagari `[UNK]` token waste on sub-35 MB WordPiece backbones, dedicating 100% of embedding capacity to Indian English + Romanized Hinglish code-mixed SMS, pushes, and voice slang.
 
 ## Architecture (Dual-Head Option 3)
 
-Instead of running a 3B parameter generative LLM on-device for simple classification + entity extraction, `v2-mobile-encoder` pairs a lightweight shared multilingual encoder backbone with three task-specific heads:
+Instead of running a 3B parameter generative LLM on-device for simple classification + entity extraction, `v2-mobile-encoder` pairs a lightweight shared WordPiece encoder backbone with three task-specific heads:
 
 ```text
-Input Text (EN / Hinglish / HI-Deva) + task_type
+Input Text (EN / Romanized Hinglish) + task_type
         │
         ▼
-Shared Multilingual Encoder Backbone (< 50 MB INT8 ONNX)
+Shared WordPiece Encoder Backbone (< 45 MB INT8 ONNX)
         ├──► Notification Head (4 classes: EXPENSE, INCOME, BILL_OR_ORDER_ALERT, SPAM_PROMO_OTP)
         ├──► Voice Head        (6 classes: EXPENSE, INCOME, LENT, BORROWED, SPLIT_RETURN, SAVINGS)
         └──► Shared BIO NER Head (7 tags: O, B-AMT, I-AMT, B-MERCH, I-MERCH, B-ACC, I-ACC)
 ```
 
 ### Safety & Schema Invariants (`src/schema.py`)
-- Strict Pydantic v2 `EdgeTrainingSample` validation.
+- Strict Pydantic v2 `EdgeTrainingSample` validation (`LANGUAGES = ["en", "hinglish"]`).
 - `len(tokens) == len(bio_tags)` and valid BIO transitions (`I-X` never starts without preceding `B-X`/`I-X`).
 - **Zero-Leakage Spam Invariant**: Any `SPAM_PROMO_OTP` notification MUST have 100% `O` BIO tags (`amount=None`, `merchant=None`, `account=None`).
 
 ## Dataset Statistics (`data/train.jsonl` & `data/eval_hard.jsonl`)
 
-Generated deterministically via `src/dataset_generator.py` (`TRAIN_SEED=202601`, `EVAL_SEED=202602`) with **0 exact/normalized text overlap**, **0 template-family overlap** (`45` train template families vs `37` disjoint OOD eval template families), and **0 real PII**:
+Generated deterministically via `src/dataset_generator.py` (`TRAIN_SEED=202601`, `EVAL_SEED=202602`) with **0 exact/normalized text overlap**, **0 template-family overlap** (`39` train template families vs `33` disjoint OOD eval template families), and **0 real PII**:
 
-| Split | Total Rows | Notification | Voice | English (`en`) | Hinglish (`hinglish`) | Hindi (`hi_deva`) |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `train.jsonl` | 25,000 | 16,058 (64.2%) | 8,942 (35.8%) | 10,891 (43.6%) | 8,923 (35.7%) | 5,186 (20.7%) |
-| `eval_hard.jsonl` | 1,000 | 648 (64.8%) | 352 (35.2%) | 453 (45.3%) | 346 (34.6%) | 201 (20.1%) |
+| Split | Total Rows | Notification | Voice | English (`en`) | Hinglish (`hinglish`) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `train.jsonl` | 25,000 | 15,972 (63.9%) | 9,028 (36.1%) | 13,442 (53.8%) | 11,558 (46.2%) |
+| `eval_hard.jsonl` | 1,000 | 610 (61.0%) | 390 (39.0%) | 517 (51.7%) | 483 (48.3%) |
 
-`eval_hard.jsonl` is a strict **Out-of-Distribution (OOD)** adversarial benchmark featuring unseen fintechs (`Jupiter`, `Slice`, `Fi Money`, `Federal Bank`, `Canara Bank`, `IDFC FIRST`, `Saraswat Bank`), multi-number balance/cashback-first SMS traps, disguised bank-style promo/loan/cart baits, and conversational Hinglish/Devanagari slang & typos.
-
-## BIO Format Examples
-
-**SBI Currency-Less UPI Debit (`notification` -> `EXPENSE`)**
-```text
-Dear/O UPI/O user/O A/O //O C/O X3266/B-ACC debited/O by/O 51.00/B-AMT on/O date/O 14Dec26/O trf/O to/O Pankaj/B-MERCH Sehgal/I-MERCH Refno/O 634812345678/O
-```
-
-**Dual-Head Disambiguation (`"Jio recharge 299"`)**
-- `task_type="notification"` -> `BILL_OR_ORDER_ALERT`
-- `task_type="voice"` -> `EXPENSE`
-
-**Adversarial Catalog Promo (`notification` -> `SPAM_PROMO_OTP`)**
-```text
-When/O energy/O dips/O ,/O munch/O on/O this/O Buy/O RiteBite/O Choco/O Berry/O Bar/O (/O 50/O gm/O )/O @/O ₹/O 69/O
-```
+`eval_hard.jsonl` is a strict **Out-of-Distribution (OOD)** adversarial benchmark featuring unseen fintechs (`Jupiter`, `Slice`, `Fi Money`, `Federal Bank`, `Canara Bank`, `IDFC FIRST`, `Saraswat Bank`), multi-number balance/cashback-first SMS traps, disguised bank-style promo/loan/cart baits, dual-head conflicts (`"Jio recharge 299"`), and conversational Hinglish slang (`"ram ne usko 150 diya"`, `"kal raat coffee pe 180 uda diye"`, `"nishtha ne 50 return kiye instamart ke"`).
 
 ## Layer-0/1 Baseline Scorecard (`eval/baseline_v2_metrics.json`)
 
 Evaluated on OOD `data/eval_hard.jsonl` (`n=1,000`) using `src/baseline_rules.py`:
 
-| Metric | Overall | English (`en`) | Hinglish (`hinglish`) | Hindi (`hi_deva`) |
-| --- | ---: | ---: | ---: | ---: |
-| Notification Macro-F1 | 0.7188 | 0.7209 | 0.6687 | 0.6424 |
-| Notification Spam FPR | 0.3088 | 0.0000 | 0.6279 | 0.4545 |
-| Voice Macro-F1 | 0.6990 | 0.6135 | 0.5972 | 0.7361 |
-| Amount Exact Match | 0.8102 | 0.7455 | 0.8845 | 0.8274 |
-| Merchant Entity F1 | 0.4244 | 0.4403 | 0.4674 | 0.2698 |
+| Metric | Overall | English (`en`) | Hinglish (`hinglish`) |
+| --- | ---: | ---: | ---: |
+| Notification Macro-F1 | 0.6903 | 0.6572 | 0.6963 |
+| Notification Spam FPR | 0.1746 | 0.0000 | 0.4583 |
+| Voice Macro-F1 | 0.6759 | 0.6128 | 0.6094 |
+| Amount Exact Match | 0.8066 | 0.7289 | 0.8851 |
+| Merchant Entity F1 | 0.5200 | 0.5124 | 0.5269 |
 
-On genuine OOD inputs, deterministic regex/keyword rules suffer a `30.88%` Spam FPR (misclassifying disguised wallet/cashback promos as transactions) and `81.02%` Amount Exact Match (failing multi-number balance/cashback-first traps) — establishing a realistic, uninflated baseline for Phase 2 neural encoder training.
+On genuine OOD inputs, deterministic regex/keyword rules suffer a `45.83%` Hinglish Spam FPR (`17.46%` overall) and `80.66%` Amount Exact Match (failing multi-number balance/cashback-first traps) — establishing a realistic, uninflated baseline for Phase 2 neural encoder training.
+
+## Phase 2: Kaggle T4 4-Model Head-to-Head & INT8 ONNX Pipeline
+
+`notebooks/train_eval_v2_mobile_encoder.ipynb` (built programmatically via `src/kaggle_notebook_builder.py` from `src/modeling_spec.py`) trains all 4 sub-45 MB WordPiece candidates head-to-head, exports each to ONNX opset 17 + Dynamic INT8 (`QUInt8`), checks PyTorch-vs-ONNX parity + CPU P50/P95 latency, evaluates external GPT-2 baseline `rawsun00001/banking-sms-json-parser-v8`, and pushes the `<45 MB` winner to `anish595/indic-fin-edge-v2-onnx`:
+
+| Candidate | HuggingFace ID | Tokenizer | Precision | LR | Target INT8 MB |
+| --- | --- | --- | --- | ---: | ---: |
+| `ELECTRA-Small` | `google/electra-small-discriminator` | WordPiece | FP16 | 5e-5 | ~15–20 MB |
+| `MiniLM-L6-v2` | `sentence-transformers/all-MiniLM-L6-v2` | WordPiece | FP16 | 4e-5 | ~24–30 MB |
+| `MobileBERT` | `google/mobilebert-uncased` | WordPiece | **FP32** (NaN-safe) | 3e-5 | ~26–32 MB |
+| `MiniLM-L12` | `microsoft/MiniLM-L12-H384-uncased` | WordPiece | FP16 | 3e-5 | ~34–40 MB |
+
+### 3-Step Kaggle T4 Launch Guide
+
+1. **Upload Notebook**: Upload `v2-mobile-encoder/notebooks/train_eval_v2_mobile_encoder.ipynb` to Kaggle, select **GPU T4 x2** (Cell 1 locks `CUDA_VISIBLE_DEVICES="0"` before `torch` import), and enable **Internet**.
+2. **Attach Secret & Run All**: Add your HuggingFace write token as Kaggle Secret `HF_TOKEN` (`Add-ons -> Secrets`), then click **Run All** (~15–25 min for all 4 models + ONNX INT8 + GPT-2 baseline + HF push to `anish595/indic-fin-edge-v2-onnx`).
+3. **Sync Results & Render Chart**: Copy `eval/kaggle_head_to_head_results.json` back into `v2-mobile-encoder/eval/` and run:
+   ```powershell
+   cd v2-mobile-encoder
+   ..\.venv\Scripts\python -m src.compare_benchmarks
+   ```
 
 ## Quickstart (Local Lightweight CPU)
 
@@ -72,14 +79,10 @@ cd v2-mobile-encoder
 # 2. Run Layer-0/1 baseline evaluation
 ..\.venv\Scripts\python -m src.evaluator
 
-# 3. Run v2 test suite
-..\.venv\Scripts\pytest -v
+# 3. Rebuild Kaggle notebook & smoke-test benchmark chart
+..\.venv\Scripts\python -m src.kaggle_notebook_builder
+..\.venv\Scripts\python -m src.compare_benchmarks --mock-smoke
+
+# 4. Run v2 test suite
+$env:PYTHONPATH="."; ..\.venv\Scripts\pytest -v
 ```
-
-## Phase 2 Roadmap (Kaggle Dual-T4)
-
-Head-to-head training & INT8 ONNX export (< 50 MB target) on Kaggle Dual-T4:
-1. `microsoft/MiniLM-L6-H384-uncased` (English/Hinglish baseline)
-2. `google/mobilebert-uncased`
-3. `ai4bharat/indic-bert` (`IndicBERT v1`)
-4. Vocab-Pruned `microsoft/Multilingual-MiniLM-L12-H384`

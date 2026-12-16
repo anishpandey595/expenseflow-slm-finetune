@@ -47,7 +47,7 @@ def test_constants_defined():
     assert len(NOTIFICATION_LABELS) == 4
     assert len(VOICE_LABELS) == 6
     assert len(BIO_TAGS) == 7
-    assert LANGUAGES == ["en", "hinglish", "hi_deva"]
+    assert LANGUAGES == ["en", "hinglish"]
     assert len(CHANNELS) == 6
 
 
