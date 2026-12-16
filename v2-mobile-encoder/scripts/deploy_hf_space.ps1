@@ -56,7 +56,7 @@ function Invoke-GitScrubbed {
         $lines += $text
     }
     if ($lines.Count -gt 0) {
-        $lines | ForEach-Object { Write-Output $_ }
+        $lines | ForEach-Object { Write-Host $_ }
     }
     return $exitCode
 }
