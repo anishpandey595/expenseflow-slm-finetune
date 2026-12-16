@@ -143,6 +143,8 @@ def test_compute_merchant_f1(gold, pred, expected):
         ("voice", "Maine 5000 SIP me daale", "SAVINGS", 5000.0),
         ("voice", "मैंने रोहन को ₹500 उधार दिए", "LENT", 500.0),
         ("voice", "मैंने ₹5000 बचत खाते में डाले", "SAVINGS", 5000.0),
+        ("voice", "amit se kal 1500 udhar pakda", "BORROWED", 1500.0),
+        ("voice", "emergency fund me 2500 side rakhe", "SAVINGS", 2500.0),
     ],
 )
 def test_baseline_predict_sample_cases(task_type, text, expected_label, expected_amt):
@@ -170,6 +172,16 @@ def test_baseline_metrics_json_exists_and_valid():
     assert 0.0 <= data["voice_macro_f1"] <= 1.0
     for lang in LANGUAGES:
         assert lang in data["per_language"]
+
+
+def test_ood_baseline_metrics_within_realistic_bounds():
+    data = json.loads(METRICS_PATH.read_text(encoding="utf-8"))
+    assert data["notification_macro_f1"] < 0.92
+    assert data["notification_spam_fpr"] > 0.02
+    assert data["voice_macro_f1"] < 0.93
+    assert data["amount_exact_match"] < 0.98
+    assert data["per_language"]["hinglish"]["merchant_entity_f1"] > 0.10
+    assert data["per_language"]["hi_deva"]["merchant_entity_f1"] > 0.10
 
 
 def test_run_baseline_evaluation_tmp_output(tmp_path):

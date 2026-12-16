@@ -112,6 +112,7 @@ class EdgeTrainingSample(BaseModel):
     account: Optional[str] = None
     is_adversarial: bool = False
     trap_type: Optional[str] = None
+    template_family: Optional[str] = None
 
     @model_validator(mode="after")
     def _validate_invariants(self) -> "EdgeTrainingSample":

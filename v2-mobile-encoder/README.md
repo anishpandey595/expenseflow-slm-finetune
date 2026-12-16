@@ -23,12 +23,14 @@ Shared Multilingual Encoder Backbone (< 50 MB INT8 ONNX)
 
 ## Dataset Statistics (`data/train.jsonl` & `data/eval_hard.jsonl`)
 
-Generated deterministically via `src/dataset_generator.py` (`TRAIN_SEED=202601`, `EVAL_SEED=202602`) with **0 exact or normalized text overlap** and **0 real PII**:
+Generated deterministically via `src/dataset_generator.py` (`TRAIN_SEED=202601`, `EVAL_SEED=202602`) with **0 exact/normalized text overlap**, **0 template-family overlap** (`45` train template families vs `37` disjoint OOD eval template families), and **0 real PII**:
 
 | Split | Total Rows | Notification | Voice | English (`en`) | Hinglish (`hinglish`) | Hindi (`hi_deva`) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `train.jsonl` | 25,000 | 15,515 (62.1%) | 9,485 (37.9%) | 11,370 (45.5%) | 8,753 (35.0%) | 4,877 (19.5%) |
-| `eval_hard.jsonl` | 1,000 | 628 (62.8%) | 372 (37.2%) | 460 (46.0%) | 346 (34.6%) | 194 (19.4%) |
+| `train.jsonl` | 25,000 | 16,058 (64.2%) | 8,942 (35.8%) | 10,891 (43.6%) | 8,923 (35.7%) | 5,186 (20.7%) |
+| `eval_hard.jsonl` | 1,000 | 648 (64.8%) | 352 (35.2%) | 453 (45.3%) | 346 (34.6%) | 201 (20.1%) |
+
+`eval_hard.jsonl` is a strict **Out-of-Distribution (OOD)** adversarial benchmark featuring unseen fintechs (`Jupiter`, `Slice`, `Fi Money`, `Federal Bank`, `Canara Bank`, `IDFC FIRST`, `Saraswat Bank`), multi-number balance/cashback-first SMS traps, disguised bank-style promo/loan/cart baits, and conversational Hinglish/Devanagari slang & typos.
 
 ## BIO Format Examples
 
@@ -48,17 +50,17 @@ When/O energy/O dips/O ,/O munch/O on/O this/O Buy/O RiteBite/O Choco/O Berry/O 
 
 ## Layer-0/1 Baseline Scorecard (`eval/baseline_v2_metrics.json`)
 
-Evaluated on `data/eval_hard.jsonl` (`n=1,000`) using `src/baseline_rules.py`:
+Evaluated on OOD `data/eval_hard.jsonl` (`n=1,000`) using `src/baseline_rules.py`:
 
 | Metric | Overall | English (`en`) | Hinglish (`hinglish`) | Hindi (`hi_deva`) |
 | --- | ---: | ---: | ---: | ---: |
-| Notification Macro-F1 | 0.9249 | 1.0000 | 0.8521 | 0.8612 |
-| Notification Spam FPR | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
-| Voice Macro-F1 | 0.9626 | 0.9245 | 1.0000 | 1.0000 |
-| Amount Exact Match | 1.0000 | 1.0000 | 1.0000 | 1.0000 |
-| Merchant Entity F1 | 0.3058 | 0.5400 | 0.0000 | 0.0000 |
+| Notification Macro-F1 | 0.7188 | 0.7209 | 0.6687 | 0.6424 |
+| Notification Spam FPR | 0.3088 | 0.0000 | 0.6279 | 0.4545 |
+| Voice Macro-F1 | 0.6990 | 0.6135 | 0.5972 | 0.7361 |
+| Amount Exact Match | 0.8102 | 0.7455 | 0.8845 | 0.8274 |
+| Merchant Entity F1 | 0.4244 | 0.4403 | 0.4674 | 0.2698 |
 
-Notice how regex/keyword rules drop to `0.0000` Merchant Entity F1 on Hinglish and Hindi Devanagari — motivating Phase 2 neural encoder fine-tuning.
+On genuine OOD inputs, deterministic regex/keyword rules suffer a `30.88%` Spam FPR (misclassifying disguised wallet/cashback promos as transactions) and `81.02%` Amount Exact Match (failing multi-number balance/cashback-first traps) — establishing a realistic, uninflated baseline for Phase 2 neural encoder training.
 
 ## Quickstart (Local Lightweight CPU)
 

@@ -11,33 +11,47 @@ from src.schema import EdgeTrainingSample
 _SPAM_RE = re.compile(
     r"\b(?:otp|one\s*time\s*password|pre-?approved|credit\s*limit|eligible\s*for|snapmint|"
     r"munch\s*on|energy\s*dips|flat\s*\d+%|bit\.ly|kyc\s*is\s*suspended|grab\s*now|"
-    r"order\s*now|starting\s*@|dhamaka\s*offer)\b|@\s*₹|ओटीपी|प्री-अप्रूव्ड|बधाई\s*हो",
+    r"order\s*now|starting\s*@|dhamaka\s*offer|promo\s*wallet|rewards\s*link)\b|@\s*₹|ओटीपी|प्री-अप्रूव्ड",
     re.IGNORECASE,
 )
 
 _BILL_RE = re.compile(
-    r"\b(?:expires?|autopay\s*.*failed|declined|bill\s*(?:of|generated|due)|"
-    r"out\s*for\s*delivery|pay\s*on\s*delivery|recharge\s*with|due\s*on|due\s*hai)\b|"
-    r"बिल|देय\s*है|डिलीवरी",
+    r"\b(?:expires?|autopay\s*.*failed|auto-?debit.*ruk|standing\s*instruction|declined|"
+    r"bill\s*(?:of|generated|due)|statement\s*total|out\s*for\s*delivery|pay\s*on\s*delivery|"
+    r"recharge\s*with|due\s*on|due\s*hai|renewal)\b|"
+    r"बिल|देय\s*है|डिलीवरी|ऑटो-पेमेंट.*रुक",
     re.IGNORECASE,
 )
 
 _INCOME_RE = re.compile(
-    r"\b(?:credited|received|refund|cashback|salary|jama\s*hue|bheje|mile)\b|"
-    r"जमा\s*हुए|भेजे|सैलरी",
+    r"\b(?:credited|received|refund|cashback|salary|jama\s*hue|bheje|mile|incoming|daal\s*diye|aaye)\b|"
+    r"जमा\s*हुए|भेजे|सैलरी|आए",
     re.IGNORECASE,
 )
 
 _EXPENSE_RE = re.compile(
-    r"\b(?:debited|spent|paid|sent|trf\s*to|order\s*confirmed|payment\s*successful|"
-    r"kharch|diye|diya|pay\s*ho\s*gaye)\b|खर्च|दिए|भुगतान|पेमेंट",
+    r"\b(?:debited|debtd|spent|paid|sent|trf\s*to|order\s*confirmed|payment\s*successful|"
+    r"kharch|diye|diya|pay\s*ho\s*gaye|kat\s*gaye|uda\s*diye|mangwaya|blew|grabbed)\b|"
+    r"खर्च|दिए|भुगतान|पेमेंट|कटे|कटने|थमाए|भेज\s*दिए",
     re.IGNORECASE,
 )
 
-_SAVINGS_RE = re.compile(r"\b(?:sip|rd|fd|savings|emergency\s*fund|bachat)\b|बचत|एसआईपी", re.IGNORECASE)
-_SPLIT_RE = re.compile(r"\b(?:split|returned|wapas|hisab)\b|स्प्लिट|वापस", re.IGNORECASE)
-_BORROWED_RE = re.compile(r"\b(?:borrowed|udhar\s*liye|borrow|took\s*.*loan)\b|उधार\s*लिए", re.IGNORECASE)
-_LENT_RE = re.compile(r"\b(?:lent|udhar\s*diye|lend|gave\s*.*loan)\b|उधार\s*दिए", re.IGNORECASE)
+_SAVINGS_RE = re.compile(
+    r"\b(?:sip|rd|fd|savings|emergency\s*fund|bachat|side\s*rakhe|stashed)\b|बचत|एसआईपी|आपातकालीन\s*फंड",
+    re.IGNORECASE,
+)
+_SPLIT_RE = re.compile(
+    r"\b(?:split|returned|wapas|hisab|settled)\b|स्प्लिट|वापस|लौटाए",
+    re.IGNORECASE,
+)
+_BORROWED_RE = re.compile(
+    r"\b(?:borrowed|udhar\s*(?:liye|pakda)|borrow|took\s*.*loan)\b|उधार\s*(?:लिए|पकड़े)",
+    re.IGNORECASE,
+)
+_LENT_RE = re.compile(
+    r"\b(?:lent|udhar\s*diye|lend|gave\s*.*loan|spotted)\b|उधार\s*दिए",
+    re.IGNORECASE,
+)
 
 _ACC_RE = re.compile(r"\b(X{1,2}\d{4})\b")
 _AMT_RE = re.compile(
@@ -45,8 +59,20 @@ _AMT_RE = re.compile(
     re.IGNORECASE,
 )
 _MERCH_TO_RE = re.compile(
-    r"(?:\bto\b|\bat\b|\bfrom\b|\bon\b)\s+([A-Z][A-Za-z0-9]*(?:\s+[A-Z][A-Za-z0-9]*)?)"
+    r"(?:\bto\b|\bat\b|\bfrom\b|\bon\b|@)\s+([A-Z][A-Za-z0-9]*(?:\s+[A-Z][A-Za-z0-9]*)?)"
 )
+_HINGLISH_MERCH_RE = re.compile(
+    r"\b([A-Za-z][A-Za-z0-9]*(?:\s+[A-Za-z][A-Za-z0-9]*)?)\s+(?:ko|se|par|pe|ke\s+liye|ne)\b",
+    re.IGNORECASE,
+)
+_HI_MERCH_RE = re.compile(
+    r"([\u0900-\u0963\u0966-\u097F]+(?:\s+[\u0900-\u0963\u0966-\u097F]+)?)\s+(?:को|से|पर|ने|के)\b"
+)
+
+_STOP_MERCH = {
+    "date", "rs", "inr", "upi", "google", "phonepe", "maine", "aapke", "aapka",
+    "मैंने", "आपके", "आपका", "कल", "आज", "रात", "भाई", "रुपये",
+}
 
 
 def _extract_amount(text: str) -> Optional[float]:
@@ -54,7 +80,6 @@ def _extract_amount(text: str) -> Optional[float]:
     if m:
         raw = m.group(1) or m.group(2)
         return parse_indian_amount(raw)
-    # Fallback: first standalone number >= 10
     for num_m in re.finditer(r"\b(\d+(?:,\d+)*(?:\.\d+)?)\b", text):
         val = parse_indian_amount(num_m.group(1))
         if val is not None and val >= 10:
@@ -63,11 +88,12 @@ def _extract_amount(text: str) -> Optional[float]:
 
 
 def _extract_merchant(text: str) -> Optional[str]:
-    m = _MERCH_TO_RE.search(text)
-    if m:
-        cand = m.group(1).strip()
-        if cand.lower() not in {"date", "rs", "inr", "upi", "google", "phonepe"}:
-            return cand
+    for rx in (_MERCH_TO_RE, _HINGLISH_MERCH_RE, _HI_MERCH_RE):
+        m = rx.search(text)
+        if m:
+            cand = m.group(1).strip()
+            if cand.lower() not in _STOP_MERCH and len(cand) >= 2:
+                return cand
     return None
 
 

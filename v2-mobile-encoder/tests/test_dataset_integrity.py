@@ -1,14 +1,14 @@
-"""Dataset integrity, zero leakage, zero PII, and adversarial coverage tests."""
+"""Dataset integrity, zero text/template leakage, zero PII, and OOD coverage tests."""
 
 from __future__ import annotations
 
 import re
-from collections import Counter
 from pathlib import Path
 
 import pytest
 
-from src.dataset_generator import _generate_split, EVAL_COUNT, EVAL_SEED, normalize_text
+from src.bio_tagger import bio_to_entities
+from src.dataset_generator import EVAL_COUNT, EVAL_SEED, _generate_split, normalize_text
 from src.evaluator import load_jsonl_samples
 from src.schema import LANGUAGES, NOTIFICATION_LABELS, VOICE_LABELS
 
@@ -20,7 +20,9 @@ CONTRIB_PATH = V2_DIR / "data" / "adversarial_contrib_template.jsonl"
 _PHONE_RE = re.compile(r"\b[6-9]\d{9}\b")
 _PAN_RE = re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b")
 _AADHAAR_RE = re.compile(r"\b\d{4}\s\d{4}\s\d{4}\b")
-_SECRET_RE = re.compile(r"(?:sk-[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{20,}|ghp_[A-Za-z0-9]{20,}|hf_[A-Za-z0-9]{20,})")
+_SECRET_RE = re.compile(
+    r"(?:sk-[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{20,}|ghp_[A-Za-z0-9]{20,}|hf_[A-Za-z0-9]{20,})"
+)
 
 
 @pytest.fixture(scope="module")
@@ -52,6 +54,16 @@ def test_zero_exact_and_normalized_train_eval_overlap(train_samples, eval_sample
     train_norm = {normalize_text(s.text) for s in train_samples}
     eval_norm = {normalize_text(s.text) for s in eval_samples}
     assert len(train_norm & eval_norm) == 0
+
+
+def test_zero_template_family_leakage(train_samples, eval_samples):
+    train_families = {s.template_family for s in train_samples}
+    eval_families = {s.template_family for s in eval_samples}
+    assert None not in train_families
+    assert None not in eval_families
+    assert len(train_families) >= 35
+    assert len(eval_families) >= 25
+    assert train_families.isdisjoint(eval_families)
 
 
 @pytest.mark.parametrize(
@@ -120,19 +132,49 @@ def test_spam_samples_all_o_bio_tags_across_both_splits(train_samples, eval_samp
 @pytest.mark.parametrize(
     ("trap_type", "expected_label"),
     [
-        ("sbi_currencyless_debit", "EXPENSE"),
-        ("icici_own_debit_merch_credit", "EXPENSE"),
-        ("catalog_price_tag_promo", "SPAM_PROMO_OTP"),
-        ("credit_eligibility_trap", "SPAM_PROMO_OTP"),
-        ("otp_with_amount", "SPAM_PROMO_OTP"),
-        ("phishing_spoof", "SPAM_PROMO_OTP"),
-        ("expiry_alert", "BILL_OR_ORDER_ALERT"),
-        ("failed_autopay", "BILL_OR_ORDER_ALERT"),
+        ("unseen_fintech_phrasing", "EXPENSE"),
+        ("abbreviated_typo_debit", "EXPENSE"),
+        ("multi_number_bal_first", "EXPENSE"),
+        ("multi_number_cashback_first", "EXPENSE"),
+        ("ood_bill_or_failed_si", "BILL_OR_ORDER_ALERT"),
+        ("disguised_wallet_credit", "SPAM_PROMO_OTP"),
+        ("disguised_cart_bait", "SPAM_PROMO_OTP"),
+        ("disguised_loan_transfer", "SPAM_PROMO_OTP"),
+        ("disguised_fake_late_fee", "SPAM_PROMO_OTP"),
+        ("disguised_hinglish_promo", "SPAM_PROMO_OTP"),
+        ("disguised_hi_deva_promo", "SPAM_PROMO_OTP"),
     ],
 )
-def test_eval_hard_contains_required_adversarial_traps(eval_samples, trap_type, expected_label):
+def test_eval_hard_contains_required_ood_adversarial_traps(eval_samples, trap_type, expected_label):
     matches = [s for s in eval_samples if s.trap_type == trap_type and s.label == expected_label]
     assert len(matches) >= 1
+    if expected_label == "SPAM_PROMO_OTP":
+        for m in matches:
+            assert all(t == "O" for t in m.bio_tags)
+
+
+@pytest.mark.parametrize(
+    "fintech",
+    ["Jupiter", "Slice", "Fi Money", "Federal Bank", "Canara Bank", "IDFC FIRST", "Saraswat Bank"],
+)
+def test_eval_hard_covers_unseen_fintech_and_regional_banks(eval_samples, fintech):
+    assert any(fintech in s.text for s in eval_samples)
+
+
+@pytest.mark.parametrize("trap_type", ["multi_number_bal_first", "multi_number_cashback_first"])
+def test_multi_number_traps_bio_tags_true_amount_only(eval_samples, trap_type):
+    rows = [s for s in eval_samples if s.trap_type == trap_type]
+    assert len(rows) >= 5
+    for r in rows:
+        decoded = bio_to_entities(r.tokens, r.bio_tags)
+        assert decoded["amount"] == pytest.approx(r.amount)
+
+
+def test_train_contains_sbi_currencyless_and_icici_traps(train_samples):
+    sbi = [s for s in train_samples if s.trap_type == "sbi_currencyless_debit"]
+    icici = [s for s in train_samples if s.trap_type == "icici_own_debit_merch_credit"]
+    assert len(sbi) >= 100
+    assert len(icici) >= 100
 
 
 def test_dual_head_same_phrase_disambiguation_in_eval_hard(eval_samples):
@@ -148,10 +190,11 @@ def test_dual_head_same_phrase_disambiguation_in_eval_hard(eval_samples):
     assert len(voice_jio) >= 1 and voice_jio[0].label == "EXPENSE"
 
 
-def test_eval_hard_sbi_currencyless_exact_entity_extraction(eval_samples):
-    sbi = next(s for s in eval_samples if s.trap_type == "sbi_currencyless_debit" and s.amount == 51.0)
-    assert sbi.merchant == "Pankaj Sehgal"
-    assert sbi.account == "X3266"
+def test_eval_hard_covers_slang_and_typo_voice_clauses(eval_samples):
+    texts = [s.text for s in eval_samples if s.task_type == "voice"]
+    assert any("zomto" in t for t in texts)
+    assert any("uda diye" in t for t in texts)
+    assert any("udhar pakda" in t for t in texts)
 
 
 def test_eval_hard_generation_is_deterministic():

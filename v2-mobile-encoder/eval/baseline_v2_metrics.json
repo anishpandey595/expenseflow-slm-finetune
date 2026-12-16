@@ -1,36 +1,36 @@
 {
   "total_samples": 1000,
-  "notification_count": 628,
-  "voice_count": 372,
-  "notification_macro_f1": 0.9249,
-  "notification_spam_fpr": 0.0,
-  "voice_macro_f1": 0.9626,
-  "amount_exact_match": 1.0,
-  "merchant_entity_f1": 0.3058,
+  "notification_count": 648,
+  "voice_count": 352,
+  "notification_macro_f1": 0.7188,
+  "notification_spam_fpr": 0.3088,
+  "voice_macro_f1": 0.699,
+  "amount_exact_match": 0.8102,
+  "merchant_entity_f1": 0.4244,
   "per_language": {
     "en": {
-      "count": 460,
-      "notification_macro_f1": 1.0,
+      "count": 453,
+      "notification_macro_f1": 0.7209,
       "notification_spam_fpr": 0.0,
-      "voice_macro_f1": 0.9245,
-      "amount_exact_match": 1.0,
-      "merchant_entity_f1": 0.54
+      "voice_macro_f1": 0.6135,
+      "amount_exact_match": 0.7455,
+      "merchant_entity_f1": 0.4403
     },
     "hinglish": {
       "count": 346,
-      "notification_macro_f1": 0.8521,
-      "notification_spam_fpr": 0.0,
-      "voice_macro_f1": 1.0,
-      "amount_exact_match": 1.0,
-      "merchant_entity_f1": 0.0
+      "notification_macro_f1": 0.6687,
+      "notification_spam_fpr": 0.6279,
+      "voice_macro_f1": 0.5972,
+      "amount_exact_match": 0.8845,
+      "merchant_entity_f1": 0.4674
     },
     "hi_deva": {
-      "count": 194,
-      "notification_macro_f1": 0.8612,
-      "notification_spam_fpr": 0.0,
-      "voice_macro_f1": 1.0,
-      "amount_exact_match": 1.0,
-      "merchant_entity_f1": 0.0
+      "count": 201,
+      "notification_macro_f1": 0.6424,
+      "notification_spam_fpr": 0.4545,
+      "voice_macro_f1": 0.7361,
+      "amount_exact_match": 0.8274,
+      "merchant_entity_f1": 0.2698
     }
   }
 }
