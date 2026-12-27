@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 240" width="1200" height="240" role="img" aria-label="EXPENSEFLOW EDGE SLM PIPELINE  ·  HINGLISH / UPI → VALIDATED LEDGER JSON">
+  <title>EXPENSEFLOW EDGE SLM PIPELINE  ·  HINGLISH / UPI → VALIDATED LEDGER JSON</title>
+  <style>
+    @keyframes packetFlow {
+      from { stroke-dashoffset: 32; }
+      to { stroke-dashoffset: 0; }
+    }
+    .sig {
+      stroke-dasharray: 5 7;
+      animation: packetFlow 1.5s linear infinite;
+    }
+  </style>
+  <rect x="0" y="0" width="1200" height="240" fill="#F7F5F0" />
+  <rect x="10" y="10" width="1180" height="220" fill="#F7F5F0" stroke="#D6D1C7" stroke-width="1" />
+  <text x="40" y="42" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" letter-spacing="2" fill="#5C5852">EXPENSEFLOW EDGE SLM PIPELINE  ·  HINGLISH / UPI → VALIDATED LEDGER JSON</text>
+  <line x1="40" y1="54" x2="1160" y2="54" stroke="#D6D1C7" stroke-width="1" />
+  <rect x="40" y="68" width="254" height="114" rx="6" fill="#EFECE5" stroke="#8A6D3B" stroke-width="1.1" />
+  <text x="56" y="94" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" letter-spacing="1.6" fill="#8A6D3B">01  RAW INPUT</text>
+  <text x="56" y="122" font-family="Georgia, Cambria, 'Times New Roman', serif" font-size="18" fill="#141413">UPI SMS &amp; Voice</text>
+  <text x="56" y="146" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#5C5852">&#x27;metro 200 aur chai 20&#x27;</text>
+  <text x="56" y="164" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#78736A">HDFC, SBI, GPay, Paytm</text>
+  <line x1="294" y1="125" x2="322" y2="125" stroke="#8A6D3B" stroke-width="1.6" class="sig" />
+  <polygon points="321,121 328,125 321,129" fill="#8A6D3B" />
+  <rect x="328" y="68" width="254" height="114" rx="6" fill="#EFECE5" stroke="#C2BCB0" stroke-width="1.1" />
+  <text x="344" y="94" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" letter-spacing="1.6" fill="#8A6D3B">02  TRAP GUARD</text>
+  <text x="344" y="122" font-family="Georgia, Cambria, 'Times New Roman', serif" font-size="18" fill="#141413">Regex Pre-Filter</text>
+  <text x="344" y="146" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#5C5852">Rejects OTPs &amp; promos</text>
+  <text x="344" y="164" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#78736A">0.12 ms deterministic gate</text>
+  <line x1="582" y1="125" x2="610" y2="125" stroke="#8A6D3B" stroke-width="1.6" class="sig" />
+  <polygon points="609,121 616,125 609,129" fill="#8A6D3B" />
+  <rect x="616" y="68" width="254" height="114" rx="6" fill="#EFECE5" stroke="#C2BCB0" stroke-width="1.1" />
+  <text x="632" y="94" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" letter-spacing="1.6" fill="#8A6D3B">03  EDGE MODEL</text>
+  <text x="632" y="122" font-family="Georgia, Cambria, 'Times New Roman', serif" font-size="18" fill="#141413">Qwen2.5-3B QLoRA</text>
+  <text x="632" y="146" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#5C5852">1.93 GB q4_k_m GGUF</text>
+  <text x="632" y="164" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#78736A">Runs in Ollama / llama.cpp</text>
+  <line x1="870" y1="125" x2="898" y2="125" stroke="#8A6D3B" stroke-width="1.6" class="sig" />
+  <polygon points="897,121 904,125 897,129" fill="#8A6D3B" />
+  <rect x="904" y="68" width="254" height="114" rx="6" fill="#EFECE5" stroke="#8A6D3B" stroke-width="1.1" />
+  <text x="920" y="94" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" letter-spacing="1.6" fill="#8A6D3B">04  STRICT JSON</text>
+  <text x="920" y="122" font-family="Georgia, Cambria, 'Times New Roman', serif" font-size="18" fill="#141413">Pydantic v2</text>
+  <text x="920" y="146" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#5C5852">Repairs &amp; validates</text>
+  <text x="920" y="164" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#78736A">Amount, merchant &amp; category</text>
+  <text x="40" y="210" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" letter-spacing="1.4" fill="#78736A">Model: huggingface.co/anish595/expenseflow-qwen2.5-3b-upi-hinglish  ·  Zero Cloud API Cost</text>
+</svg>
